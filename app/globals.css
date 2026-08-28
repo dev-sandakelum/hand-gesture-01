@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+/* Force the page to be full-screen black with no scroll — required for the 3D scene */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #000;
+  height: 100%;
+  width: 100%;
+  font-family: 'Segoe UI', Arial, sans-serif;
+}
