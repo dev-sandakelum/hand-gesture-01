@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
-import { classifyGesture } from '@/lib/gestures';
+import { GestureEngine } from '@/lib/gestures';
 import type { GestureInput } from './useParticleSystem';
 
 export interface HUDState {
@@ -17,13 +17,29 @@ interface UseMediaPipeHandsOptions {
   onHUDUpdate: (state: Partial<HUDState>) => void;
   onBurst: (worldX: number, worldY: number) => void;
   onLoadingDone: () => void;
+  onCycleShape: () => void;
+  onCycleColor: () => void;
+  onScaleSize: (factor: number) => void;
 }
 
-/**
- * Bootstraps MediaPipe Hands + getUserMedia inside a useEffect.
- * Writes detected gesture data into `gestureRef` so the animation
- * loop can read it without React re-renders.
- */
+// ── Gesture → particle mode + label ──────────────────────────────────────────
+// Gestures that drive continuous physics every frame
+const CONTINUOUS_MODES: Partial<Record<string, { mode: GestureInput['mode']; label: string }>> = {
+  fist:      { mode: 'attract', label: '✊ Fist → Attract' },
+  open:      { mode: 'repel',   label: '✋ Open → Repel'   },
+  four:      { mode: 'repel',   label: '🖐 Four → Repel'   },
+  thumbsUp:  { mode: 'attract', label: '👍 Thumbs Up → Attract' },
+};
+
+// Gestures that trigger a one-shot action (fired via GestureEngine events)
+const ONE_SHOT_LABELS: Partial<Record<string, string>> = {
+  peace:     '✌️ Peace → Cycle Shape',
+  rock:      '🤘 Rock → Cycle Color',
+  shaka:     '🤙 Shaka → Size Up',
+  point:     '☝️ Point → Size Down',
+  thumbsDown:'👎 Thumbs Down → Reset',
+};
+
 export function useMediaPipeHands({
   videoRef,
   overlayRef,
@@ -31,11 +47,21 @@ export function useMediaPipeHands({
   onHUDUpdate,
   onBurst,
   onLoadingDone,
+  onCycleShape,
+  onCycleColor,
+  onScaleSize,
 }: UseMediaPipeHandsOptions) {
-  const pinchRef = useRef({ active: false, cooldown: 0 });
+  // Prevent start() from running more than once (StrictMode / HMR)
+  const startedRef = useRef(false);
+  // One GestureEngine per hand — handles stabilization + events
+  const engineRef = useRef(new GestureEngine({ windowSize: 7, requiredVotes: 4 }));
+  // Track pinch burst separately (engine fires pinchStart, we gate with cooldown)
+  const burstCooldownRef = useRef(0);
 
   const start = useCallback(async () => {
     if (typeof window === 'undefined') return;
+    if (startedRef.current) return;
+    startedRef.current = true;
 
     // MediaPipe is loaded via <Script> tags; wait until globals are ready
     const waitForMP = (): Promise<void> =>
@@ -50,6 +76,7 @@ export function useMediaPipeHands({
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const MP = window as any;
+    const engine = engineRef.current;
 
     const hands = new MP.Hands({
       locateFile: (file: string) =>
@@ -68,10 +95,8 @@ export function useMediaPipeHands({
       if (!overlay) return;
       const ctx = overlay.getContext('2d')!;
 
-      // Keep overlay canvas in sync with its CSS size
-      overlay.width = overlay.clientWidth || 220;
+      overlay.width  = overlay.clientWidth  || 220;
       overlay.height = overlay.clientHeight || 165;
-
       ctx.save();
       ctx.clearRect(0, 0, overlay.width, overlay.height);
 
@@ -85,56 +110,65 @@ export function useMediaPipeHands({
         // Draw skeleton
         if (MP.drawConnectors && MP.HAND_CONNECTIONS) {
           MP.drawConnectors(ctx, lm, MP.HAND_CONNECTIONS, {
-            color: '#7cf7ff',
-            lineWidth: 2,
+            color: '#7cf7ff', lineWidth: 2,
           });
           MP.drawLandmarks(ctx, lm, {
-            color: '#ff6ec7',
-            lineWidth: 1,
-            radius: 2,
+            color: '#ff6ec7', lineWidth: 1, radius: 2,
           });
         }
 
-        // Palm center ≈ midpoint of wrist (0) and middle-finger MCP (9)
+        // Palm position → world coords (mirrored)
         const cx = (lm[0].x + lm[9].x) / 2;
         const cy = (lm[0].y + lm[9].y) / 2;
-
-        // Map normalised [0,1] → [-1,1], mirror horizontally
         gestureRef.current.handX = -(cx - 0.5) * 2;
         gestureRef.current.handY = -(cy - 0.5) * 2;
 
-        const { gesture, pinchDist } = classifyGesture(lm);
-        const pinch = pinchRef.current;
+        // Run the full gesture engine (stabilizer + events + continuous values)
+        const frame = engine.update(lm, performance.now());
+        const { gesture, events, pinch } = frame;
 
-        let label = '🌀 Swirl';
-        if (gesture === 'fist') {
-          gestureRef.current.mode = 'attract';
-          label = '✊ Fist → Attract';
-        } else if (gesture === 'open') {
-          gestureRef.current.mode = 'repel';
-          label = '✋ Open → Repel';
-        } else {
+        // ── Continuous mode (particle physics) ───────────────────────────────
+        const contMode = CONTINUOUS_MODES[gesture];
+        if (contMode) {
+          gestureRef.current.mode = contMode.mode;
+        } else if (gesture === 'neutral' || gesture === 'l' || gesture === 'spiderman' || gesture === 'ok') {
           gestureRef.current.mode = 'swirl';
         }
+        // For one-shot gestures keep the current mode so particles don't jerk
+        // (the gesture is transient; physics continues from last state)
 
-        // Pinch burst
-        if (pinchDist < 0.05) {
-          if (!pinch.active && pinch.cooldown <= 0) {
+        // ── One-shot actions via engine events ───────────────────────────────
+        for (const ev of events) {
+          if (ev.type === 'gestureStart') {
+            switch (ev.gesture) {
+              case 'peace':     onCycleShape(); break;
+              case 'rock':      onCycleColor(); break;
+              case 'shaka':     onScaleSize(1.25); break;
+              case 'point':     onScaleSize(0.8);  break;
+              case 'thumbsDown':
+                // reset is handled in GestureParticles via Controls; here just repel
+                gestureRef.current.mode = 'repel';
+                break;
+            }
+          }
+          if (ev.type === 'pinchStart' && burstCooldownRef.current <= 0) {
             onBurst(
               gestureRef.current.handX * 30,
               gestureRef.current.handY * 20,
             );
-            pinch.cooldown = 20;
-            pinch.active = true;
-            label = '👆 Pinch → Burst!';
+            burstCooldownRef.current = 25;
           }
-        } else {
-          pinch.active = false;
         }
-        if (pinch.cooldown > 0) pinch.cooldown--;
+        if (burstCooldownRef.current > 0) burstCooldownRef.current--;
+
+        // ── HUD label ────────────────────────────────────────────────────────
+        let label = contMode?.label ?? ONE_SHOT_LABELS[gesture] ?? '🌀 Swirl';
+        if (pinch.active) label = '🤏 Pinch → Burst!';
 
         onHUDUpdate({ gestureLabel: label });
       } else {
+        // No hand detected — reset engine so next detection starts fresh
+        engine.reset();
         gestureRef.current.mode = 'idle';
         onHUDUpdate({ gestureLabel: 'None' });
       }
@@ -147,16 +181,32 @@ export function useMediaPipeHands({
         video: { width: 320, height: 240, facingMode: 'user' },
         audio: false,
       });
+
       const video = videoRef.current!;
+
+      if (video.srcObject) {
+        (video.srcObject as MediaStream).getTracks().forEach((t) => t.stop());
+      }
       video.srcObject = stream;
-      await video.play();
+
+      await video.play().catch((err: unknown) => {
+        if ((err as DOMException)?.name !== 'AbortError') throw err;
+      });
+
+      await new Promise<void>((resolve) => {
+        if (video.videoWidth > 0 && video.videoHeight > 0) { resolve(); return; }
+        const onPlaying = () => { video.removeEventListener('playing', onPlaying); resolve(); };
+        video.addEventListener('playing', onPlaying);
+      });
 
       onHUDUpdate({ cameraStatus: 'active' });
       onLoadingDone();
 
       const cam = new MP.Camera(video, {
         onFrame: async () => {
-          await hands.send({ image: video });
+          if (video.videoWidth > 0 && video.videoHeight > 0) {
+            await hands.send({ image: video });
+          }
         },
         width: 320,
         height: 240,
@@ -165,8 +215,9 @@ export function useMediaPipeHands({
     } catch (err) {
       console.error(err);
       onHUDUpdate({ cameraStatus: 'denied' });
+      startedRef.current = false;
     }
-  }, [videoRef, overlayRef, gestureRef, onHUDUpdate, onBurst, onLoadingDone]);
+  }, [videoRef, overlayRef, gestureRef, onHUDUpdate, onBurst, onLoadingDone, onCycleShape, onCycleColor, onScaleSize]);
 
   useEffect(() => {
     start();
