@@ -1,0 +1,2037 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+index 0000000..06e8e36
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,29 @@
++name: CI
++
++on:
++  push:
++    branches: [main]
++  pull_request:
++
++jobs:
++  verify:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++
++      - uses: actions/setup-node@v4
++        with:
++          node-version: 22
++          cache: npm
++
++      - name: Install dependencies
++        run: npm ci
++
++      - name: Lint
++        run: npm run lint
++
++      - name: Typecheck
++        run: npm run typecheck
++
++      - name: Build
++        run: npm run build
+diff --git a/README.md b/README.md
+index e215bc4..7e7bb1e 100644
+--- a/README.md
++++ b/README.md
+@@ -1,36 +1,108 @@
+-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
++# ✨ Hand Gesture Particle System
+ 
+-## Getting Started
++A real-time, webcam-controlled 3D particle playground built with **Next.js 16**, **Three.js** and **MediaPipe Hands**. Control gravity, vortices, shockwaves and more with 15 recognised hand gestures — including two-hand stretching, swipe controls and motion events.
+ 
+-First, run the development server:
++## Features
++
++- 🖐️ **Two-hand tracking** with per-hand gesture engines (stable slot assignment via handedness)
++- 🌀 **9 particle shapes** — sphere, torus, cube, galaxy, heart, helix, wave, saturn, butterfly
++- 🎨 **8 colour palettes** — Nebula, Fire, Matrix, Magenta, Sunset, Ice, Aurora, Rainbow
++- ⚡ **Adaptive quality** — the engine scales the particle budget (2.5k–8k) to hold a stable frame rate on any device
++- 📊 **Live HUD** — FPS, particle count, detected hands, current shape & palette
++- 🧲 **Rich physics modes** — attract, repel, swirl, vortex, gravity well, wave, pinch-condense, two-hand stretch and shockwaves
++- 🖱️ **Mouse + touch + keyboard fallbacks** — rotate (drag / one finger), zoom (wheel / pinch / `+` `−`), shortcuts for every action
++- 📷 **Camera background mode** and cross-browser fullscreen (incl. Safari/iOS)
++- 🛡️ **Robust by design** — pinned MediaPipe version, init watchdog with retry UI, full camera/inference teardown on unmount, frame-rate-independent physics (identical feel at 30–144 Hz)
++
++## Getting started
+ 
+ ```bash
++npm install
+ npm run dev
+-# or
+-yarn dev
+-# or
+-pnpm dev
+-# or
+-bun dev
+ ```
+ 
+-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
++Open <http://localhost:3000>, allow camera access and raise a hand.
++
++> **Note:** the camera API requires a secure context — use `localhost` or HTTPS in production.
++
++### Other scripts
++
++```bash
++npm run build      # production build
++npm run start      # serve the production build
++npm run lint       # ESLint (next/core-web-vitals + next/typescript)
++npm run typecheck  # TypeScript, no emit
++```
++
++## Gesture reference
++
++Press **📖 Guide** (or hit `G`) in the app for the always-available in-app reference.
+ 
+-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
++### Continuous modes
+ 
+-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
++| Gesture | Action |
++| --- | --- |
++| ✊ Fist | Attract — pull the cloud in |
++| ✋ Open palm / 🖐 four | Repel — push particles away |
++| 👍 Thumbs up | Attract |
++| ☝️ Point | Vortex — 3D tornado |
++| 👌 OK | Gravity well — orbit & fall in |
++| 🖖 Three fingers | Wave — travelling ripple |
++| 🤏 Pinch | Burst on close, then condense into a ball |
++| 🙌 Two hands | Stretch the cloud between your palms |
+ 
+-## Learn More
++### One-shot actions
+ 
+-To learn more about Next.js, take a look at the following resources:
++| Gesture | Action |
++| --- | --- |
++| ✌️ Peace | Cycle shape |
++| 🤘 Rock | Cycle palette |
++| 🤙 Shaka | Grow particles ×1.25 |
++| 🔫 L shape | Shrink particles ×0.8 |
++| 👎 Thumbs down | Reset scene |
+ 
+-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
+-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
++### Motion
++
++| Motion | Action |
++| --- | --- |
++| Swipe left / right | Cycle palette / cycle shape |
++| Swipe up / down | Zoom camera in / out |
++| Open → fist (slam) | Shockwave blast |
++
++### Keyboard
++
++`C` colour · `S` shape · `R` reset · `B` camera background · `F` fullscreen · `G` guide · `+`/`−` zoom · `Esc` close guide
++
++## Tips for reliable recognition
++
++- Keep your hand 30–60 cm from the camera, palm facing it
++- Good, even lighting dramatically improves tracking
++- Hold each pose briefly — gestures are stabilised over several frames (majority voting), so quick flickers are ignored
++- A closed fist sometimes looks like a pinch; deliberate pinches (other fingers curled, thumb meeting index) fire bursts
++
++## Architecture
++
++```
++app/                    Next.js app router shell
++components/             UI — HUD, Controls, LoadingScreen, GestureGuide, GestureParticles
++hooks/
++  useMediaPipeHands     camera + MediaPipe session lifecycle, gesture → action mapping
++  useParticleSystem     Three.js scene, physics loop, adaptive quality, stats
++lib/
++  gestures              landmark classification, temporal stabiliser, GestureEngine
++                        (swipes, grab/release, pinch hysteresis, continuous controls)
++  particleShapes        shape generators + colour palettes
++```
+ 
+-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
++MediaPipe's JS/wasm is bundled from npm (`@mediapipe/hands`, pinned to `0.4.1675469240`); model/wasm assets are fetched from the same pinned version on jsDelivr. If the CDN is unreachable, the app shows a **retry screen** instead of hanging, and mouse/touch controls keep working.
+ 
+-## Deploy on Vercel
++## Browser support
+ 
+-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
++| Browser | Status |
++| --- | --- |
++| Chrome / Edge (desktop) | ✅ Full |
++| Firefox (desktop) | ✅ Full |
++| Safari (desktop & iOS) | ✅ Full (incl. WebKit fullscreen) |
++| Any modern mobile browser | ✅ Full, with a reduced initial particle budget |
+ 
+-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
++Requires WebGL and a front-facing camera.
+diff --git a/app/globals.css b/app/globals.css
+index fe91f6c..006d051 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -11,3 +11,9 @@ body {
+   width: 100%;
+   font-family: 'Segoe UI', Arial, sans-serif;
+ }
++
++/* Mobile polish: no tap flashes or long-press callouts on the control surface */
++* {
++  -webkit-tap-highlight-color: transparent;
++  -webkit-touch-callout: none;
++}
+diff --git a/app/layout.tsx b/app/layout.tsx
+index 6de946a..a980ba7 100644
+--- a/app/layout.tsx
++++ b/app/layout.tsx
+@@ -1,10 +1,19 @@
+-import type { Metadata } from 'next';
++import type { Metadata, Viewport } from 'next';
+ import './globals.css';
+ 
+ export const metadata: Metadata = {
+   title: 'Gesture Controlled 3D Particle System',
+   description:
+-    'Control a Three.js particle system with your hand using MediaPipe Hands gesture recognition.',
++    'Control a Three.js particle system with your hands using MediaPipe Hands gesture recognition — 15 gestures, two-hand tracking, swipes and shockwaves.',
++};
++
++export const viewport: Viewport = {
++  themeColor: '#000000',
++  width: 'device-width',
++  initialScale: 1,
++  // Pinch gestures belong to the particle camera, not the page zoom.
++  maximumScale: 1,
++  userScalable: false,
+ };
+ 
+ export default function RootLayout({
+@@ -14,7 +23,7 @@ export default function RootLayout({
+ }) {
+   return (
+     <html lang="en">
+-      <body suppressHydrationWarning>{children}</body>
++      <body>{children}</body>
+     </html>
+   );
+ }
+diff --git a/components/Controls.tsx b/components/Controls.tsx
+index afe610b..965cbe0 100644
+--- a/components/Controls.tsx
++++ b/components/Controls.tsx
+@@ -1,4 +1,6 @@
+-import { useState, useEffect } from 'react';
++'use client';
++
++import { useState, useEffect, useCallback } from 'react';
+ 
+ interface ControlsProps {
+   onCycleColor: () => void;
+@@ -8,76 +10,86 @@ interface ControlsProps {
+   onToggleCamBg: () => void;
+ }
+ 
++/** Fullscreen helpers that also cover Safari / iOS WebKit. */
++function isFullscreen(): boolean {
++  const doc = document as Document & { webkitFullscreenElement?: Element | null };
++  return Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
++}
++
+ export default function Controls({ onCycleColor, onCycleShape, onReset, camBg, onToggleCamBg }: ControlsProps) {
+-  const [isFullscreen, setIsFullscreen] = useState(false);
++  const [isFs, setIsFs] = useState(false);
+ 
+-  // Keep button state in sync with actual fullscreen state (e.g. user pressing Esc)
++  // Keep button state in sync with the actual fullscreen state (e.g. Esc)
+   useEffect(() => {
+-    const handler = () => setIsFullscreen(!!document.fullscreenElement);
++    const handler = () => setIsFs(isFullscreen());
+     document.addEventListener('fullscreenchange', handler);
+-    return () => document.removeEventListener('fullscreenchange', handler);
++    document.addEventListener('webkitfullscreenchange', handler);
++    return () => {
++      document.removeEventListener('fullscreenchange', handler);
++      document.removeEventListener('webkitfullscreenchange', handler);
++    };
+   }, []);
+ 
+-  const toggleFullscreen = () => {
+-    if (!document.fullscreenElement) {
+-      document.documentElement.requestFullscreen().catch(console.error);
++  const toggleFullscreen = useCallback(() => {
++    const doc = document as Document & {
++      webkitExitFullscreen?: () => Promise<void> | void;
++    };
++    const root = document.documentElement as HTMLElement & {
++      webkitRequestFullscreen?: () => Promise<void> | void;
++    };
++    if (!isFullscreen()) {
++      const req = root.requestFullscreen
++        ? root.requestFullscreen()
++        : root.webkitRequestFullscreen?.();
++      Promise.resolve(req).catch(console.error);
+     } else {
+-      document.exitFullscreen().catch(console.error);
++      const exit = document.fullscreenElement
++        ? document.exitFullscreen()
++        : doc.webkitExitFullscreen?.();
++      Promise.resolve(exit).catch(console.error);
+     }
+-  };
++  }, []);
++
++  const btnBase =
++    'rounded-lg border px-[14px] py-2 text-[13px] cursor-pointer transition-colors select-none';
++  const btnNormal =
++    'border-[#456] bg-[rgba(20,20,30,0.7)] text-[#cff] hover:bg-[rgba(40,40,60,0.9)]';
++  const btnActive = 'border-[#7cf7ff] bg-[rgba(30,60,80,0.85)] text-[#7cf7ff]';
+ 
+   return (
+-    <div className="fixed bottom-4 left-4 z-20 flex gap-2" role="toolbar" aria-label="Particle controls">
+-      <button
+-        onClick={onCycleColor}
+-        className="rounded-lg border border-[#456] bg-[rgba(20,20,30,0.7)] px-[14px] py-2 text-[13px] text-[#cff] cursor-pointer hover:bg-[rgba(40,40,60,0.9)] transition-colors"
+-        aria-label="Cycle colour palette"
+-      >
+-        🎨 Cycle Color
++    <div
++      className="fixed bottom-4 left-4 z-20 flex max-w-[calc(100vw-2rem)] flex-wrap gap-2"
++      role="toolbar"
++      aria-label="Particle controls"
++    >
++      <button onClick={onCycleColor} className={`${btnBase} ${btnNormal}`} aria-label="Cycle colour palette">
++        🎨 Color
+       </button>
+ 
+-      <button
+-        onClick={onCycleShape}
+-        className="rounded-lg border border-[#456] bg-[rgba(20,20,30,0.7)] px-[14px] py-2 text-[13px] text-[#cff] cursor-pointer hover:bg-[rgba(40,40,60,0.9)] transition-colors"
+-        aria-label="Cycle particle shape"
+-      >
+-        🌀 Cycle Shape
++      <button onClick={onCycleShape} className={`${btnBase} ${btnNormal}`} aria-label="Cycle particle shape">
++        🌀 Shape
+       </button>
+ 
+-      <button
+-        onClick={onReset}
+-        className="rounded-lg border border-[#456] bg-[rgba(20,20,30,0.7)] px-[14px] py-2 text-[13px] text-[#cff] cursor-pointer hover:bg-[rgba(40,40,60,0.9)] transition-colors"
+-        aria-label="Reset particle system"
+-      >
++      <button onClick={onReset} className={`${btnBase} ${btnNormal}`} aria-label="Reset particle system">
+         🔄 Reset
+       </button>
+ 
+       <button
+         onClick={onToggleCamBg}
+-        className={[
+-          'rounded-lg border px-[14px] py-2 text-[13px] cursor-pointer transition-colors',
+-          camBg
+-            ? 'border-[#7cf7ff] bg-[rgba(30,60,80,0.85)] text-[#7cf7ff]'
+-            : 'border-[#456] bg-[rgba(20,20,30,0.7)] text-[#cff] hover:bg-[rgba(40,40,60,0.9)]',
+-        ].join(' ')}
++        className={`${btnBase} ${camBg ? btnActive : btnNormal}`}
+         aria-label={camBg ? 'Disable camera background' : 'Enable camera background'}
+         aria-pressed={camBg}
+       >
+-        {camBg ? '📷 Cam BG: On' : '📷 Cam BG: Off'}
++        {camBg ? '📷 BG: On' : '📷 BG: Off'}
+       </button>
+ 
+       <button
+         onClick={toggleFullscreen}
+-        className={[
+-          'rounded-lg border px-[14px] py-2 text-[13px] cursor-pointer transition-colors',
+-          isFullscreen
+-            ? 'border-[#7cf7ff] bg-[rgba(30,60,80,0.85)] text-[#7cf7ff]'
+-            : 'border-[#456] bg-[rgba(20,20,30,0.7)] text-[#cff] hover:bg-[rgba(40,40,60,0.9)]',
+-        ].join(' ')}
+-        aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+-        aria-pressed={isFullscreen}
++        className={`${btnBase} ${isFs ? btnActive : btnNormal}`}
++        aria-label={isFs ? 'Exit fullscreen' : 'Enter fullscreen'}
++        aria-pressed={isFs}
+       >
+-        {isFullscreen ? '⛶ Exit Full' : '⛶ Fullscreen'}
++        {isFs ? '⛶ Exit' : '⛶ Full'}
+       </button>
+     </div>
+   );
+diff --git a/components/GestureGuide.tsx b/components/GestureGuide.tsx
+new file mode 100644
+index 0000000..6435b4a
+--- /dev/null
++++ b/components/GestureGuide.tsx
+@@ -0,0 +1,104 @@
++'use client';
++
++interface GestureGuideProps {
++  onClose: () => void;
++}
++
++interface GuideRow {
++  glyph: string;
++  name: string;
++  action: string;
++}
++
++const CONTINUOUS: GuideRow[] = [
++  { glyph: '✊', name: 'Fist', action: 'Attract — pull the particle cloud in' },
++  { glyph: '✋', name: 'Open palm', action: 'Repel — push particles away' },
++  { glyph: '🖐', name: 'Four fingers', action: 'Repel — push particles away' },
++  { glyph: '👍', name: 'Thumbs up', action: 'Attract — pull the particle cloud in' },
++  { glyph: '☝️', name: 'Point', action: 'Vortex — 3D tornado at your fingertip' },
++  { glyph: '👌', name: 'OK', action: 'Gravity well — particles orbit and fall in' },
++  { glyph: '🖖', name: 'Three fingers', action: 'Wave — travelling ripple through the cloud' },
++  { glyph: '🤏', name: 'Pinch', action: 'Burst on close, then condense into a tight ball' },
++  { glyph: '🙌', name: 'Two hands', action: 'Stretch the cloud between your palms' },
++];
++
++const ONE_SHOT: GuideRow[] = [
++  { glyph: '✌️', name: 'Peace', action: 'Cycle particle shape (9 shapes)' },
++  { glyph: '🤘', name: 'Rock', action: 'Cycle colour palette (8 palettes)' },
++  { glyph: '🤙', name: 'Shaka', action: 'Grow particles ×1.25' },
++  { glyph: '🔫', name: 'L shape', action: 'Shrink particles ×0.8' },
++  { glyph: '👎', name: 'Thumbs down', action: 'Reset the whole scene' },
++];
++
++const MOTION: GuideRow[] = [
++  { glyph: '↔️', name: 'Swipe left / right', action: 'Cycle palette / cycle shape' },
++  { glyph: '↕️', name: 'Swipe up / down', action: 'Zoom camera in / out' },
++  { glyph: '✊', name: 'Slam (open → fist)', action: 'Shockwave blast from your hand' },
++  { glyph: '🌀', name: 'Neutral / other', action: 'Swirl around your hand' },
++];
++
++const INPUT: GuideRow[] = [
++  { glyph: '🖱️', name: 'Drag', action: 'Rotate the particle cloud' },
++  { glyph: '🖲️', name: 'Wheel / pinch', action: 'Zoom camera in / out' },
++  { glyph: '⌨️', name: 'C / S / R', action: 'Cycle color · shape · reset' },
++  { glyph: '⌨️', name: 'B / F / G', action: 'Camera background · fullscreen · this guide' },
++  { glyph: '⌨️', name: '+ / −', action: 'Zoom camera in / out' },
++];
++
++function GuideTable({ title, rows }: { title: string; rows: GuideRow[] }) {
++  return (
++    <section className="mb-4">
++      <h3 className="mb-2 text-[12px] font-bold uppercase tracking-wider text-[#7cf7ff]">
++        {title}
++      </h3>
++      <ul className="space-y-1.5">
++        {rows.map((row) => (
++          <li key={`${row.name}-${row.action}`} className="flex items-baseline gap-2 text-[13px]">
++            <span aria-hidden="true" className="w-6 shrink-0 text-center text-[15px]">{row.glyph}</span>
++            <span className="min-w-[6.5rem] shrink-0 font-semibold text-[#cff]">{row.name}</span>
++            <span className="text-[#9ab]">{row.action}</span>
++          </li>
++        ))}
++      </ul>
++    </section>
++  );
++}
++
++export default function GestureGuide({ onClose }: GestureGuideProps) {
++  return (
++    <div
++      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 p-4 backdrop-blur-[2px] sm:items-center"
++      role="dialog"
++      aria-modal="true"
++      aria-label="Gesture guide"
++      onClick={onClose}
++    >
++      <div
++        className="max-h-[82vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#345] bg-[rgba(12,14,22,0.96)] p-5 shadow-2xl"
++        onClick={(e) => e.stopPropagation()}
++      >
++        <div className="mb-4 flex items-center justify-between">
++          <h2 className="text-[17px] font-bold text-white">📖 Gesture Guide</h2>
++          <button
++            onClick={onClose}
++            className="rounded-lg border border-[#456] bg-[rgba(20,20,30,0.7)] px-3 py-1 text-[13px] cursor-pointer text-[#cff] hover:bg-[rgba(40,40,60,0.9)]"
++            aria-label="Close gesture guide"
++          >
++            ✕ Close
++          </button>
++        </div>
++
++        <GuideTable title="Continuous modes" rows={CONTINUOUS} />
++        <GuideTable title="One-shot actions" rows={ONE_SHOT} />
++        <GuideTable title="Motion" rows={MOTION} />
++        <GuideTable title="Mouse · touch · keyboard" rows={INPUT} />
++
++        <p className="mt-2 text-[12px] leading-relaxed text-[#789]">
++          Tip: keep your hand ~30–60&nbsp;cm from the camera in good lighting.
++          Gestures are stabilised over several frames — hold each pose briefly
++          for the most reliable recognition.
++        </p>
++      </div>
++    </div>
++  );
++}
+diff --git a/components/GestureParticles.tsx b/components/GestureParticles.tsx
+index d220cae..664f3a9 100644
+--- a/components/GestureParticles.tsx
++++ b/components/GestureParticles.tsx
+@@ -1,14 +1,24 @@
+ 'use client';
+ 
+ import { useRef, useState, useCallback, useEffect } from 'react';
+-import Script from 'next/script';
+ import HUD from './HUD';
+ import Controls from './Controls';
+ import LoadingScreen from './LoadingScreen';
+-import { useParticleSystem } from '@/hooks/useParticleSystem';
+-import { useMediaPipeHands } from '@/hooks/useMediaPipeHands';
++import GestureGuide from './GestureGuide';
++import { useParticleSystem, type EngineStats } from '@/hooks/useParticleSystem';
++import {
++  useMediaPipeHands,
++  type HUDState,
++  type SwipeDirection,
++} from '@/hooks/useMediaPipeHands';
+ import type { GestureInput } from '@/hooks/useParticleSystem';
+-import type { HUDState } from '@/hooks/useMediaPipeHands';
++
++const INITIAL_STATS: EngineStats = {
++  fps: 60,
++  particles: 6000,
++  shape: 'Sphere',
++  palette: 'Nebula',
++};
+ 
+ export default function GestureParticles() {
+   // DOM refs
+@@ -33,18 +43,59 @@ export default function GestureParticles() {
+     handCount: 0,
+     gestureLabel: 'None',
+   });
++  const [stats, setStats] = useState<EngineStats>(INITIAL_STATS);
+   const [loadingDismissed, setLoadingDismissed] = useState(false);
+   const [camBg, setCamBg] = useState(false);
++  const [guideOpen, setGuideOpen] = useState(false);
+ 
++  // Update HUD state only when a value actually changed — onResults fires
++  // 15–30×/s and must not cause re-renders for identical payloads.
+   const updateHUD = useCallback((partial: Partial<HUDState>) => {
+-    setHud((prev) => ({ ...prev, ...partial }));
++    setHud((prev) => {
++      for (const key of Object.keys(partial) as (keyof HUDState)[]) {
++        if (prev[key] !== partial[key]) {
++          return { ...prev, ...partial };
++        }
++      }
++      return prev;
++    });
+   }, []);
+ 
+   // Three.js particle system — animation loop reads gestureRef each frame
+-  const { triggerBurst, cycleColor, cycleShape, reset, scaleSize, setCamBg: setThreeCamBg } = useParticleSystem(
+-    containerRef,
++  const {
++    triggerBurst,
++    triggerShockwave,
++    cycleColor,
++    cycleShape,
++    reset,
++    scaleSize,
++    zoomCamera,
++    setCamBg: setThreeCamBg,
++  } = useParticleSystem(containerRef, gestureRef, { onStats: setStats });
++
++  // MediaPipe hands + camera — writes into the same gestureRef
++  const { restart } = useMediaPipeHands({
++    videoRef,
++    overlayRef,
+     gestureRef,
+-  );
++    onHUDUpdate: updateHUD,
++    onBurst: triggerBurst,
++    onShockwave: triggerShockwave,
++    onCycleShape: cycleShape,
++    onCycleColor: cycleColor,
++    onScaleSize: scaleSize,
++    onReset: reset,
++    onSwipe: (direction: SwipeDirection) => {
++      // Directions arrive in *camera-image* space while the preview is
++      // mirrored — swap left/right so the action matches on-screen motion.
++      switch (direction) {
++        case 'left':   cycleColor(); break;  // user swiped towards screen-right
++        case 'right':  cycleShape(); break;  // user swiped towards screen-left
++        case 'up':     zoomCamera(-14); break; // zoom in
++        case 'down':   zoomCamera(14); break;  // zoom out
++      }
++    },
++  });
+ 
+   const handleToggleCamBg = useCallback(() => {
+     setCamBg((prev) => {
+@@ -54,14 +105,42 @@ export default function GestureParticles() {
+     });
+   }, [setThreeCamBg]);
+ 
+-  // Sync the background video's srcObject once when camBg turns on.
+-  // Using useEffect + stable ref avoids the callback-ref re-run glitch.
++  const handleToggleFullscreen = useCallback(() => {
++    if (!document.fullscreenElement) {
++      document.documentElement.requestFullscreen().catch(console.error);
++    } else {
++      document.exitFullscreen().catch(console.error);
++    }
++  }, []);
++
++  // Keyboard shortcuts (C/S/R/B/F/G, +/−, Esc)
++  useEffect(() => {
++    const onKey = (e: KeyboardEvent) => {
++      if (e.metaKey || e.ctrlKey || e.altKey) return;
++      switch (e.key.toLowerCase()) {
++        case 'c': cycleColor(); break;
++        case 's': cycleShape(); break;
++        case 'r': reset(); break;
++        case 'b': handleToggleCamBg(); break;
++        case 'f': handleToggleFullscreen(); break;
++        case 'g': setGuideOpen((o) => !o); break;
++        case '+': case '=': zoomCamera(-8); break;
++        case '-': case '_': zoomCamera(8); break;
++        case 'escape': setGuideOpen(false); break;
++      }
++    };
++    window.addEventListener('keydown', onKey);
++    return () => window.removeEventListener('keydown', onKey);
++  }, [cycleColor, cycleShape, reset, handleToggleCamBg, handleToggleFullscreen, zoomCamera]);
++
++  // Sync the background video's srcObject whenever camBg is on and the camera
++  // stream is (re)established — including when the camera activates later.
+   useEffect(() => {
+     const bg = bgVideoRef.current;
+     const src = videoRef.current;
+     if (!bg || !src) return;
+ 
+-    if (camBg && src.srcObject) {
++    if (camBg && hud.cameraStatus === 'active' && src.srcObject) {
+       // Only assign if it's a different stream to avoid restarting
+       if (bg.srcObject !== src.srcObject) {
+         bg.srcObject = src.srcObject;
+@@ -72,47 +151,18 @@ export default function GestureParticles() {
+       bg.pause();
+       bg.srcObject = null;
+     }
+-  }, [camBg]);
+-
+-  // MediaPipe hands + camera — writes into the same gestureRef
+-  useMediaPipeHands({
+-    videoRef,
+-    overlayRef,
+-    gestureRef,
+-    onHUDUpdate: updateHUD,
+-    onBurst: triggerBurst,
+-    onLoadingDone: () => updateHUD({ cameraStatus: 'active' }),
+-    onCycleShape: cycleShape,
+-    onCycleColor: cycleColor,
+-    onScaleSize: scaleSize,
+-  });
++  }, [camBg, hud.cameraStatus]);
+ 
+   const showLoading = !loadingDismissed && hud.cameraStatus !== 'active';
+ 
+   return (
+     <>
+-      {/* MediaPipe CDN scripts */}
+-      <Script
+-        src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"
+-        strategy="afterInteractive"
+-        crossOrigin="anonymous"
+-      />
+-      <Script
+-        src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"
+-        strategy="afterInteractive"
+-        crossOrigin="anonymous"
+-      />
+-      <Script
+-        src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
+-        strategy="afterInteractive"
+-        crossOrigin="anonymous"
+-      />
+-
+       {/* Loading / error screen */}
+       {showLoading && (
+         <LoadingScreen
+           cameraStatus={hud.cameraStatus}
+           onDismiss={() => setLoadingDismissed(true)}
++          onRetry={restart}
+         />
+       )}
+ 
+@@ -147,25 +197,40 @@ export default function GestureParticles() {
+         muted
+         aria-label="Webcam preview"
+         className={[
+-          'fixed bottom-4 right-4 z-10 h-[165px] w-[220px] -scale-x-100 rounded-xl border-2 bg-[#111] transition-opacity duration-300',
++          'fixed bottom-4 right-4 z-10 h-[110px] w-[150px] -scale-x-100 rounded-xl border-2 bg-[#111] transition-opacity duration-300',
++          'sm:h-[165px] sm:w-[220px]',
+           camBg
+             ? 'opacity-0 pointer-events-none border-transparent'
+             : 'opacity-85 border-[#444]',
+         ].join(' ')}
+       />
+ 
+-      {/* Hand skeleton overlay — always in the corner */}
++      {/* Hand skeleton overlay — always in the corner, matches preview size */}
+       <canvas
+         ref={overlayRef}
+         aria-hidden="true"
+-        className="fixed bottom-4 right-4 z-[11] h-[165px] w-[220px] -scale-x-100 rounded-xl pointer-events-none"
++        className="fixed bottom-4 right-4 z-[11] h-[110px] w-[150px] -scale-x-100 rounded-xl pointer-events-none sm:h-[165px] sm:w-[220px]"
+       />
+ 
++      {/* Gesture guide toggle — top right */}
++      <button
++        onClick={() => setGuideOpen((o) => !o)}
++        className="fixed top-4 right-4 z-20 rounded-lg border border-[#456] bg-[rgba(20,20,30,0.7)] px-[14px] py-2 text-[13px] cursor-pointer text-[#cff] transition-colors hover:bg-[rgba(40,40,60,0.9)] select-none"
++        aria-label="Toggle gesture guide"
++        aria-pressed={guideOpen}
++      >
++        📖 Guide
++      </button>
++
++      {/* Gesture guide panel */}
++      {guideOpen && <GestureGuide onClose={() => setGuideOpen(false)} />}
++
+       {/* HUD */}
+       <HUD
+         cameraStatus={hud.cameraStatus}
+         handCount={hud.handCount}
+         gestureLabel={hud.gestureLabel}
++        stats={stats}
+       />
+ 
+       {/* Control buttons */}
+@@ -177,15 +242,14 @@ export default function GestureParticles() {
+         onToggleCamBg={handleToggleCamBg}
+       />
+ 
+-      {/* Gesture hint bar */}
++      {/* Gesture hint bar (desktop only — the Guide covers small screens) */}
+       <div
+-        className="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/40 px-3 py-1.5 text-[12px] text-[#ccc]"
++        className="fixed bottom-4 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded-full bg-black/40 px-3 py-1.5 text-[12px] text-[#ccc] lg:block"
+         role="note"
+         aria-label="Gesture instructions"
+       >
+-        ✊ Attract &nbsp;|&nbsp; ✋ Repel &nbsp;|&nbsp; ✌️ Shape &nbsp;|&nbsp;
+-        🤘 Color &nbsp;|&nbsp; 🤙 Size↑ &nbsp;|&nbsp; ☝️ Size↓ &nbsp;|&nbsp;
+-        🤏 Burst &nbsp;|&nbsp; Move = Swirl
++        ✊ Attract · ✋ Repel · ☝️ Vortex · 👌 Gravity · 🖖 Wave · 🤏 Pinch ·
++        ✌️ Shape · 🤘 Color · 🤙 Size↑ · 🔫 Size↓ · 👎 Reset · Swipes · 📖 Guide (G)
+       </div>
+     </>
+   );
+diff --git a/components/HUD.tsx b/components/HUD.tsx
+index 29d3c9e..25d8350 100644
+--- a/components/HUD.tsx
++++ b/components/HUD.tsx
+@@ -1,22 +1,35 @@
+-import type { HUDState } from '@/hooks/useMediaPipeHands';
+-import { MAX_PARTICLES } from '@/hooks/useParticleSystem';
++import type { CameraStatus } from '@/hooks/useMediaPipeHands';
++import type { EngineStats } from '@/hooks/useParticleSystem';
+ 
+ interface HUDProps {
+-  cameraStatus: HUDState['cameraStatus'];
++  cameraStatus: CameraStatus;
+   handCount: number;
+   gestureLabel: string;
++  stats: EngineStats;
+ }
+ 
+-export default function HUD({ cameraStatus, handCount, gestureLabel }: HUDProps) {
++function fpsColor(fps: number): string {
++  if (fps >= 50) return 'text-green-400';
++  if (fps >= 30) return 'text-yellow-400';
++  return 'text-red-400';
++}
++
++export default function HUD({ cameraStatus, handCount, gestureLabel, stats }: HUDProps) {
+   const statusText =
+     cameraStatus === 'active'
+       ? 'Active'
+       : cameraStatus === 'denied'
+       ? 'Camera denied / unavailable'
++      : cameraStatus === 'error'
++      ? 'Tracking failed'
+       : 'Initializing…';
+ 
+   const statusColor =
+-    cameraStatus === 'active' ? 'text-green-400' : 'text-red-400';
++    cameraStatus === 'active'
++      ? 'text-green-400'
++      : cameraStatus === 'initializing'
++      ? 'text-yellow-400'
++      : 'text-red-400';
+ 
+   return (
+     <div
+@@ -46,7 +59,22 @@ export default function HUD({ cameraStatus, handCount, gestureLabel }: HUDProps)
+ 
+       <div className="flex justify-between gap-3">
+         <span className="text-[#9aa]">Particles</span>
+-        <span>{MAX_PARTICLES.toLocaleString()}</span>
++        <span>{stats.particles.toLocaleString()}</span>
++      </div>
++
++      <div className="flex justify-between gap-3">
++        <span className="text-[#9aa]">FPS</span>
++        <span className={fpsColor(stats.fps)}>{stats.fps}</span>
++      </div>
++
++      <div className="flex justify-between gap-3">
++        <span className="text-[#9aa]">Shape</span>
++        <span>{stats.shape}</span>
++      </div>
++
++      <div className="flex justify-between gap-3">
++        <span className="text-[#9aa]">Palette</span>
++        <span>{stats.palette}</span>
+       </div>
+     </div>
+   );
+diff --git a/components/LoadingScreen.tsx b/components/LoadingScreen.tsx
+index 863a9d9..74fbe29 100644
+--- a/components/LoadingScreen.tsx
++++ b/components/LoadingScreen.tsx
+@@ -1,29 +1,45 @@
+ 'use client';
+ 
++import type { CameraStatus } from '@/hooks/useMediaPipeHands';
++
+ interface LoadingScreenProps {
+-  cameraStatus: 'initializing' | 'active' | 'denied';
++  cameraStatus: CameraStatus;
+   onDismiss: () => void;
++  onRetry: () => void;
+ }
+ 
+-export default function LoadingScreen({ cameraStatus, onDismiss }: LoadingScreenProps) {
++export default function LoadingScreen({ cameraStatus, onDismiss, onRetry }: LoadingScreenProps) {
+   if (cameraStatus === 'active') return null;
+ 
+-  if (cameraStatus === 'denied') {
++  if (cameraStatus === 'denied' || cameraStatus === 'error') {
++    const denied = cameraStatus === 'denied';
+     return (
+-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black">
+-        <div className="max-w-[420px] p-5 text-center">
+-          <h2 className="text-[#f66] text-xl font-bold mb-3">Camera access needed</h2>
++      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black p-4">
++        <div className="max-w-[440px] p-5 text-center">
++          <h2 className={denied ? 'text-[#f66] text-xl font-bold mb-3' : 'text-[#fc6] text-xl font-bold mb-3'}>
++            {denied ? 'Camera access needed' : 'Hand tracking failed to start'}
++          </h2>
+           <p className="text-white text-sm mb-5">
+-            Please allow camera access and reload to control particles with your hand.
+-            You can still explore the system using mouse drag.
++            {denied
++              ? 'Please allow camera access and retry. You can also continue without a camera and explore the system with mouse / touch.'
++              : 'The tracking library or its model files could not be loaded (check your network / ad-blocker and retry). You can still explore the system with mouse / touch.'}
+           </p>
+-          <button
+-            onClick={onDismiss}
+-            className="rounded-lg border-none bg-[#7cf7ff] px-[18px] py-2.5 font-bold cursor-pointer text-black"
+-            aria-label="Continue without camera"
+-          >
+-            Continue without camera
+-          </button>
++          <div className="flex flex-wrap justify-center gap-3">
++            <button
++              onClick={onRetry}
++              className="rounded-lg border-none bg-[#7cf7ff] px-[18px] py-2.5 font-bold cursor-pointer text-black"
++              aria-label="Retry starting the camera"
++            >
++              🔄 Retry
++            </button>
++            <button
++              onClick={onDismiss}
++              className="rounded-lg border border-[#567] bg-transparent px-[18px] py-2.5 font-semibold cursor-pointer text-[#cff]"
++              aria-label="Continue without camera"
++            >
++              Continue without camera
++            </button>
++          </div>
+         </div>
+       </div>
+     );
+@@ -42,6 +58,7 @@ export default function LoadingScreen({ cameraStatus, onDismiss }: LoadingScreen
+         aria-hidden="true"
+       />
+       <div>Loading hand tracking &amp; particle engine…</div>
++      <div className="text-[12px] text-[#789]">Camera permission may be requested</div>
+     </div>
+   );
+ }
+diff --git a/hooks/useMediaPipeHands.ts b/hooks/useMediaPipeHands.ts
+index 5ac4361..3b3f5e9 100644
+--- a/hooks/useMediaPipeHands.ts
++++ b/hooks/useMediaPipeHands.ts
+@@ -1,160 +1,317 @@
+ 'use client';
+ 
+-import { useEffect, useRef, useCallback } from 'react';
+-import { GestureEngine } from '@/lib/gestures';
+-import type { GestureInput } from './useParticleSystem';
++import { useCallback, useEffect, useRef } from 'react';
++import type {
++  Hands,
++  LandmarkConnectionArray,
++  NormalizedLandmarkList,
++  Results,
++} from '@mediapipe/hands';
++import { GestureEngine, type GestureName, type Landmark } from '@/lib/gestures';
++import type { GestureInput, GestureMode } from './useParticleSystem';
++
++export type CameraStatus = 'initializing' | 'active' | 'denied' | 'error';
++export type SwipeDirection = 'left' | 'right' | 'up' | 'down';
+ 
+ export interface HUDState {
+-  cameraStatus: 'initializing' | 'active' | 'denied';
++  cameraStatus: CameraStatus;
+   handCount: number;
+   gestureLabel: string;
+ }
+ 
++/**
++ * @mediapipe/hands is loaded as an npm dependency (bundled & type-checked),
++ * while the wasm/model assets are fetched from the same pinned version on
++ * jsdelivr — no un-pinned `latest` CDN tags, no `window.Hands` polling.
++ */
++const MP_VERSION = '0.4.1675469240';
++const MP_CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/hands@${MP_VERSION}`;
++
++/** Milliseconds without a single inference result before we surface an error. */
++const INIT_WATCHDOG_MS = 25_000;
++
+ interface UseMediaPipeHandsOptions {
+   videoRef: React.RefObject<HTMLVideoElement | null>;
+   overlayRef: React.RefObject<HTMLCanvasElement | null>;
+-  gestureRef: React.MutableRefObject<GestureInput>;
++  gestureRef: React.RefObject<GestureInput>;
+   onHUDUpdate: (state: Partial<HUDState>) => void;
+   onBurst: (worldX: number, worldY: number) => void;
+-  onLoadingDone: () => void;
++  onShockwave: (worldX: number, worldY: number) => void;
+   onCycleShape: () => void;
+   onCycleColor: () => void;
+   onScaleSize: (factor: number) => void;
++  onReset: () => void;
++  onSwipe: (direction: SwipeDirection) => void;
+ }
+ 
+ // ── Gesture → particle mode + label ──────────────────────────────────────────
+ // Gestures that drive continuous physics every frame
+-const CONTINUOUS_MODES: Partial<Record<string, { mode: GestureInput['mode']; label: string }>> = {
+-  fist:      { mode: 'attract', label: '✊ Fist → Attract' },
+-  open:      { mode: 'repel',   label: '✋ Open → Repel'   },
+-  four:      { mode: 'repel',   label: '🖐 Four → Repel'   },
+-  thumbsUp:  { mode: 'attract', label: '👍 Thumbs Up → Attract' },
++const CONTINUOUS_MODES: Partial<Record<GestureName, { mode: GestureMode; label: string }>> = {
++  fist:     { mode: 'attract', label: '✊ Fist → Attract' },
++  open:     { mode: 'repel',   label: '✋ Open → Repel' },
++  four:     { mode: 'repel',   label: '🖐 Four → Repel' },
++  thumbsUp: { mode: 'attract', label: '👍 Thumbs Up → Attract' },
++  point:    { mode: 'vortex',  label: '☝️ Point → Vortex' },
++  ok:       { mode: 'gravity', label: '👌 OK → Gravity Well' },
++  three:    { mode: 'wave',    label: '🖖 Three → Wave' },
++  pinch:    { mode: 'pinch',   label: '🤏 Pinch → Condense' },
+ };
+ 
+-// Gestures that trigger a one-shot action (fired via GestureEngine events)
+-const ONE_SHOT_LABELS: Partial<Record<string, string>> = {
+-  peace:     '✌️ Peace → Cycle Shape',
+-  rock:      '🤘 Rock → Cycle Color',
+-  shaka:     '🤙 Shaka → Size Up',
+-  point:     '☝️ Point → Size Down',
+-  thumbsDown:'👎 Thumbs Down → Reset',
++// Gestures that trigger a one-shot action (fired via GestureEngine events).
++// While held they keep the previous physics mode so particles don't jerk.
++const ONE_SHOT_LABELS: Partial<Record<GestureName, string>> = {
++  peace:      '✌️ Peace → Cycle Shape',
++  rock:       '🤘 Rock → Cycle Color',
++  shaka:      '🤙 Shaka → Size Up',
++  l:          '🔫 L → Size Down',
++  thumbsDown: '👎 Thumbs Down → Reset',
+ };
+ 
+-export function useMediaPipeHands({
+-  videoRef,
+-  overlayRef,
+-  gestureRef,
+-  onHUDUpdate,
+-  onBurst,
+-  onLoadingDone,
+-  onCycleShape,
+-  onCycleColor,
+-  onScaleSize,
+-}: UseMediaPipeHandsOptions) {
++function clamp01(v: number): number {
++  return v < 0 ? 0 : v > 1 ? 1 : v;
++}
++
++/** Draw a hand skeleton with plain Canvas 2D (no drawing_utils dependency). */
++function drawHand(
++  ctx: CanvasRenderingContext2D,
++  lm: Landmark[],
++  w: number,
++  h: number,
++  connections: LandmarkConnectionArray,
++): void {
++  ctx.save();
++  ctx.lineWidth = 2;
++  ctx.strokeStyle = '#7cf7ff';
++  ctx.lineCap = 'round';
++  ctx.beginPath();
++  for (const [a, b] of connections) {
++    ctx.moveTo(lm[a].x * w, lm[a].y * h);
++    ctx.lineTo(lm[b].x * w, lm[b].y * h);
++  }
++  ctx.stroke();
++  ctx.fillStyle = '#ff6ec7';
++  for (const p of lm) {
++    ctx.beginPath();
++    ctx.arc(p.x * w, p.y * h, 2, 0, Math.PI * 2);
++    ctx.fill();
++  }
++  ctx.restore();
++}
++
++/** Tracks one in-flight `start()` so it can be abandoned cleanly. */
++interface Session {
++  cancelled: boolean;
++}
++
++export function useMediaPipeHands(options: UseMediaPipeHandsOptions) {
++  // Latest callbacks live in a ref: `start` keeps a stable identity, so the
++  // mount effect never re-runs and the camera is never restarted by an
++  // unrelated re-render (and never goes stale either).
++  const optionsRef = useRef(options);
++  useEffect(() => {
++    optionsRef.current = options;
++  });
++
+   // Prevent start() from running more than once (StrictMode / HMR)
+   const startedRef = useRef(false);
+-  // One GestureEngine per hand — handles stabilization + events
+-  const engineRef = useRef(new GestureEngine({ windowSize: 7, requiredVotes: 4 }));
++  const sessionRef = useRef<Session | null>(null);
++  const cleanupRef = useRef<(() => void) | null>(null);
+   // Track pinch burst separately (engine fires pinchStart, we gate with cooldown)
+   const burstCooldownRef = useRef(0);
++  // Smoothed depth proxy (hand size ≈ distance to camera)
++  const handZSmoothRef = useRef(0.5);
++  // One GestureEngine per hand slot — handles stabilization + events
++  const enginesRef = useRef<[GestureEngine, GestureEngine]>([
++    new GestureEngine({ windowSize: 7, requiredVotes: 4 }),
++    new GestureEngine({ windowSize: 7, requiredVotes: 4 }),
++  ]);
+ 
+   const start = useCallback(async () => {
+     if (typeof window === 'undefined') return;
+     if (startedRef.current) return;
+     startedRef.current = true;
+ 
+-    // MediaPipe is loaded via <Script> tags; wait until globals are ready
+-    const waitForMP = (): Promise<void> =>
+-      new Promise((resolve) => {
+-        const check = () =>
+-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+-          (window as any).Hands ? resolve() : setTimeout(check, 100);
+-        check();
+-      });
++    const session: Session = { cancelled: false };
++    sessionRef.current = session;
++
++    // ── Session-scoped mutable state, torn down by `cleanup` ──────────────
++    let hands: Hands | null = null;
++    let stream: MediaStream | null = null;
++    let rafId = 0;
++    let stopped = false;
++    let sendErrors = 0;
++    let gotFirstResults = false;
++    let watchdogTimer: number | null = null;
++
++    const clearWatchdog = () => {
++      if (watchdogTimer !== null) {
++        window.clearTimeout(watchdogTimer);
++        watchdogTimer = null;
++      }
++    };
++
++    const cleanup = () => {
++      if (stopped) return;
++      stopped = true;
++      clearWatchdog();
++      cancelAnimationFrame(rafId);
++      try {
++        hands?.close().catch(() => {});
++      } catch {
++        // already closed
++      }
++      hands = null;
++      stream?.getTracks().forEach((track) => track.stop());
++      stream = null;
++      const video = optionsRef.current.videoRef.current;
++      if (video) video.srcObject = null;
++      cleanupRef.current = null;
++    };
++
++    const fail = (status: CameraStatus, message: string) => {
++      if (session.cancelled || stopped) return;
++      console.error(`[hand-tracking] ${message}`);
++      optionsRef.current.onHUDUpdate({ cameraStatus: status });
++      cleanup();
++      startedRef.current = false;
++    };
+ 
+-    await waitForMP();
++    // Hard watchdog: covers blocked CDNs, hung wasm downloads and dead
++    // streams — anything that prevents the first inference result.
++    watchdogTimer = window.setTimeout(() => {
++      if (!gotFirstResults) {
++        fail('error', 'Hand tracking failed to initialize (network blocked or CDN unreachable).');
++      }
++    }, INIT_WATCHDOG_MS);
+ 
+-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+-    const MP = window as any;
+-    const engine = engineRef.current;
++    try {
++      // MediaPipe ships as a client-only package — import it lazily so it is
++      // never evaluated during SSR / prerender.
++      const mp = await import('@mediapipe/hands');
++      if (session.cancelled || stopped) return;
++      const connections = mp.HAND_CONNECTIONS;
++
++      const handleResults = (results: Results) => {
++        if (session.cancelled || stopped) return;
++
++        if (!gotFirstResults) {
++          gotFirstResults = true;
++          clearWatchdog();
++        }
+ 
+-    const hands = new MP.Hands({
+-      locateFile: (file: string) =>
+-        `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+-    });
++        const { overlayRef, gestureRef, onHUDUpdate } = optionsRef.current;
++        const overlay = overlayRef.current;
++        if (!overlay) return;
+ 
+-    hands.setOptions({
+-      maxNumHands: 1,
+-      modelComplexity: 1,
+-      minDetectionConfidence: 0.6,
+-      minTrackingConfidence: 0.6,
+-    });
++        // Keep the backing store in sync with the element's CSS size.
++        const w = overlay.clientWidth || 220;
++        const h = overlay.clientHeight || 165;
++        if (overlay.width !== w || overlay.height !== h) {
++          overlay.width = w;
++          overlay.height = h;
++        }
++        const ctx = overlay.getContext('2d');
++        if (!ctx) return;
++        ctx.clearRect(0, 0, w, h);
++
++        const handLandmarks: NormalizedLandmarkList[] = results.multiHandLandmarks ?? [];
++        const handedness = results.multiHandedness ?? [];
++        const g = gestureRef.current;
++
++        g.handsPresent = handLandmarks.length;
++        onHUDUpdate({ handCount: handLandmarks.length });
++
++        if (handLandmarks.length === 0) {
++          enginesRef.current[0].reset();
++          enginesRef.current[1].reset();
++          g.mode = 'idle';
++          onHUDUpdate({ gestureLabel: 'None' });
++          return;
++        }
+ 
+-    hands.onResults((results: any) => {
+-      const overlay = overlayRef.current;
+-      if (!overlay) return;
+-      const ctx = overlay.getContext('2d')!;
+-
+-      overlay.width  = overlay.clientWidth  || 220;
+-      overlay.height = overlay.clientHeight || 165;
+-      ctx.save();
+-      ctx.clearRect(0, 0, overlay.width, overlay.height);
+-
+-      const handLandmarks: any[][] = results.multiHandLandmarks ?? [];
+-      gestureRef.current.handsPresent = handLandmarks.length;
+-      onHUDUpdate({ handCount: handLandmarks.length });
+-
+-      if (handLandmarks.length > 0) {
+-        const lm = handLandmarks[0];
+-
+-        // Draw skeleton
+-        if (MP.drawConnectors && MP.HAND_CONNECTIONS) {
+-          MP.drawConnectors(ctx, lm, MP.HAND_CONNECTIONS, {
+-            color: '#7cf7ff', lineWidth: 2,
+-          });
+-          MP.drawLandmarks(ctx, lm, {
+-            color: '#ff6ec7', lineWidth: 1, radius: 2,
+-          });
++        // Assign each detected hand to a stable slot (0 = "Left", 1 = "Right")
++        // so per-hand gesture engines keep their identity across frames.
++        const slots: { lm: Landmark[]; engine: GestureEngine }[] = [];
++        const used = new Set<number>();
++        for (let i = 0; i < handLandmarks.length && i < 2; i++) {
++          let slot = handedness[i]?.label === 'Right' ? 1 : 0;
++          if (used.has(slot)) slot = 1 - slot;
++          used.add(slot);
++          slots.push({ lm: handLandmarks[i], engine: enginesRef.current[slot] });
++        }
++        // Reset engines whose hand disappeared this frame.
++        for (let s = 0; s < 2; s++) {
++          if (!used.has(s)) enginesRef.current[s].reset();
++        }
++
++        // Draw every hand's skeleton (raw image coords; canvas is CSS-mirrored)
++        for (const s of slots) drawHand(ctx, s.lm, w, h, connections);
++
++        // Secondary hand keeps its engine warm and feeds the stretch axis.
++        if (slots.length >= 2) {
++          const l2 = slots[1].lm;
++          slots[1].engine.update(l2, performance.now());
++          g.hand2X = -((l2[0].x + l2[9].x) / 2 - 0.5) * 2;
++          g.hand2Y = -((l2[0].y + l2[9].y) / 2 - 0.5) * 2;
+         }
+ 
+-        // Palm position → world coords (mirrored)
+-        const cx = (lm[0].x + lm[9].x) / 2;
+-        const cy = (lm[0].y + lm[9].y) / 2;
+-        gestureRef.current.handX = -(cx - 0.5) * 2;
+-        gestureRef.current.handY = -(cy - 0.5) * 2;
++        // Primary hand drives position, mode and one-shot actions.
++        const lm = slots[0].lm;
++        // Palm position → world coords (x negated because the preview is mirrored)
++        g.handX = -((lm[0].x + lm[9].x) / 2 - 0.5) * 2;
++        g.handY = -((lm[0].y + lm[9].y) / 2 - 0.5) * 2;
++
++        const frame = slots[0].engine.update(lm, performance.now());
++        const { gesture, events, pinch, raw } = frame;
++
++        if (slots.length >= 2) {
++          // Two hands: stretch the cloud between them (overrides other modes)
++          g.mode = 'stretch';
++          onHUDUpdate({ gestureLabel: '🙌 Two Hands → Stretch' });
++          return;
++        }
+ 
+-        // Run the full gesture engine (stabilizer + events + continuous values)
+-        const frame = engine.update(lm, performance.now());
+-        const { gesture, events, pinch } = frame;
++        // Pinch strength + depth proxy (bigger hand ≈ closer to camera)
++        g.pinchStrength = pinch.strength;
++        const depthTarget = clamp01(0.5 + (0.18 - raw.handScale) * 3);
++        handZSmoothRef.current += (depthTarget - handZSmoothRef.current) * 0.2;
++        g.handZ = handZSmoothRef.current;
+ 
+         // ── Continuous mode (particle physics) ───────────────────────────────
+         const contMode = CONTINUOUS_MODES[gesture];
+         if (contMode) {
+-          gestureRef.current.mode = contMode.mode;
+-        } else if (gesture === 'neutral' || gesture === 'l' || gesture === 'spiderman' || gesture === 'ok') {
+-          gestureRef.current.mode = 'swirl';
++          g.mode = contMode.mode;
++        } else if (gesture === 'neutral' || gesture === 'spiderman') {
++          g.mode = 'swirl';
+         }
+-        // For one-shot gestures keep the current mode so particles don't jerk
++        // One-shot gestures keep the current mode so particles don't jerk
+         // (the gesture is transient; physics continues from last state)
+ 
+         // ── One-shot actions via engine events ───────────────────────────────
+         for (const ev of events) {
+           if (ev.type === 'gestureStart') {
+             switch (ev.gesture) {
+-              case 'peace':     onCycleShape(); break;
+-              case 'rock':      onCycleColor(); break;
+-              case 'shaka':     onScaleSize(1.25); break;
+-              case 'point':     onScaleSize(0.8);  break;
+-              case 'thumbsDown':
+-                // reset is handled in GestureParticles via Controls; here just repel
+-                gestureRef.current.mode = 'repel';
+-                break;
++              case 'peace':     optionsRef.current.onCycleShape(); break;
++              case 'rock':      optionsRef.current.onCycleColor(); break;
++              case 'shaka':     optionsRef.current.onScaleSize(1.25); break;
++              case 'l':         optionsRef.current.onScaleSize(0.8); break;
++              case 'thumbsDown': optionsRef.current.onReset(); break;
+             }
+-          }
+-          if (ev.type === 'pinchStart' && burstCooldownRef.current <= 0) {
+-            onBurst(
+-              gestureRef.current.handX * 30,
+-              gestureRef.current.handY * 20,
++          } else if (ev.type === 'swipe' && ev.direction) {
++            optionsRef.current.onSwipe(ev.direction);
++          } else if (ev.type === 'grab') {
++            // Slamming a fist (open → fist) fires a radial shockwave
++            optionsRef.current.onShockwave(g.handX * 30, g.handY * 20);
++          } else if (
++            ev.type === 'pinchStart' &&
++            // Only a *deliberate* pinch gesture bursts — a closed fist or an
++            // OK sign also bring thumb and index together and must not fire.
++            raw.gesture === 'pinch' &&
++            burstCooldownRef.current <= 0
++          ) {
++            optionsRef.current.onBurst(
++              g.handX * 30,
++              g.handY * 20,
+             );
+             burstCooldownRef.current = 25;
+           }
+@@ -163,26 +320,38 @@ export function useMediaPipeHands({
+ 
+         // ── HUD label ────────────────────────────────────────────────────────
+         let label = contMode?.label ?? ONE_SHOT_LABELS[gesture] ?? '🌀 Swirl';
+-        if (pinch.active) label = '🤏 Pinch → Burst!';
+-
++        if (pinch.active && (gesture === 'pinch' || raw.gesture === 'pinch')) {
++          label = '🤏 Pinch → Burst + Condense';
++        }
+         onHUDUpdate({ gestureLabel: label });
+-      } else {
+-        // No hand detected — reset engine so next detection starts fresh
+-        engine.reset();
+-        gestureRef.current.mode = 'idle';
+-        onHUDUpdate({ gestureLabel: 'None' });
+-      }
++      };
+ 
+-      ctx.restore();
+-    });
++      hands = new mp.Hands({
++        locateFile: (file: string) => `${MP_CDN}/${file}`,
++      });
++      hands.setOptions({
++        maxNumHands: 2,
++        modelComplexity: 1,
++        minDetectionConfidence: 0.7,
++        minTrackingConfidence: 0.6,
++      });
++      hands.onResults(handleResults);
+ 
+-    try {
+-      const stream = await navigator.mediaDevices.getUserMedia({
+-        video: { width: 320, height: 240, facingMode: 'user' },
++      const video = optionsRef.current.videoRef.current;
++      if (!video) throw new Error('Video element is not mounted.');
++
++      if (!navigator.mediaDevices?.getUserMedia) {
++        throw new Error('Camera API unavailable — serve the app over HTTPS (or localhost).');
++      }
++
++      stream = await navigator.mediaDevices.getUserMedia({
++        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+         audio: false,
+       });
+-
+-      const video = videoRef.current!;
++      if (session.cancelled || stopped) {
++        cleanup();
++        return;
++      }
+ 
+       if (video.srcObject) {
+         (video.srcObject as MediaStream).getTracks().forEach((t) => t.stop());
+@@ -198,28 +367,72 @@ export function useMediaPipeHands({
+         const onPlaying = () => { video.removeEventListener('playing', onPlaying); resolve(); };
+         video.addEventListener('playing', onPlaying);
+       });
++      if (session.cancelled || stopped) {
++        cleanup();
++        return;
++      }
+ 
+-      onHUDUpdate({ cameraStatus: 'active' });
+-      onLoadingDone();
+-
+-      const cam = new MP.Camera(video, {
+-        onFrame: async () => {
+-          if (video.videoWidth > 0 && video.videoHeight > 0) {
+-            await hands.send({ image: video });
++      optionsRef.current.onHUDUpdate({ cameraStatus: 'active' });
++
++      // Frame pump: serialized sends — the next frame is only scheduled after
++      // the previous inference finishes, so slow devices never build a queue.
++      const pump = async () => {
++        if (session.cancelled || stopped) return;
++        if (video.readyState >= 2 && video.videoWidth > 0) {
++          try {
++            await hands?.send({ image: video });
++            sendErrors = 0;
++          } catch (err) {
++            if (++sendErrors > 20) {
++              fail('error', `Hand tracking failed repeatedly: ${String(err)}`);
++              return;
++            }
+           }
+-        },
+-        width: 320,
+-        height: 240,
+-      });
+-      cam.start();
++        }
++        if (!session.cancelled && !stopped) {
++          rafId = requestAnimationFrame(pump);
++        }
++      };
++      rafId = requestAnimationFrame(pump);
++      cleanupRef.current = cleanup;
+     } catch (err) {
+-      console.error(err);
+-      onHUDUpdate({ cameraStatus: 'denied' });
+-      startedRef.current = false;
++      const name = (err as DOMException)?.name;
++      const message = err instanceof Error ? err.message : String(err);
++      if (
++        name === 'NotAllowedError' || name === 'PermissionDeniedError' ||
++        name === 'NotFoundError' || name === 'OverconstrainedError'
++      ) {
++        fail('denied', `Camera unavailable: ${message}`);
++      } else {
++        fail('error', `Failed to start hand tracking: ${message}`);
++      }
+     }
+-  }, [videoRef, overlayRef, gestureRef, onHUDUpdate, onBurst, onLoadingDone, onCycleShape, onCycleColor, onScaleSize]);
++  }, []);
++
++  /** Tear down the current session (camera, inference, RAF) and start fresh. */
++  const restart = useCallback(() => {
++    if (sessionRef.current) sessionRef.current.cancelled = true;
++    cleanupRef.current?.();
++    startedRef.current = false;
++    enginesRef.current[0].reset();
++    enginesRef.current[1].reset();
++    burstCooldownRef.current = 0;
++    optionsRef.current.onHUDUpdate({
++      cameraStatus: 'initializing',
++      handCount: 0,
++      gestureLabel: 'None',
++    });
++    void start();
++  }, [start]);
+ 
+   useEffect(() => {
+-    start();
++    void start();
++    return () => {
++      if (sessionRef.current) sessionRef.current.cancelled = true;
++      cleanupRef.current?.();
++      startedRef.current = false;
++    };
+   }, [start]);
++
++  return { restart };
+ }
+diff --git a/hooks/useParticleSystem.ts b/hooks/useParticleSystem.ts
+index 65f168b..d4b634c 100644
+--- a/hooks/useParticleSystem.ts
++++ b/hooks/useParticleSystem.ts
+@@ -4,20 +4,32 @@ import { useEffect, useRef, useCallback } from 'react';
+ import * as THREE from 'three';
+ import {
+   COLOR_PALETTES,
++  PALETTE_NAMES,
++  SHAPE_LABELS,
+   SHAPES,
+   ShapeName,
+   randRange,
+   shapePosition,
+ } from '@/lib/particleShapes';
+ 
+-export const MAX_PARTICLES = 6000;
++/** Total GPU buffer capacity — the hard upper bound for particles. */
++export const MAX_PARTICLES = 8000;
++/** Adaptive-quality floor: never simulate fewer than this. */
++const MIN_PARTICLES = 2500;
+ const BOUNDS = 40;
++/** Camera zoom limits (distance from origin). */
++const ZOOM_MIN = 15;
++const ZOOM_MAX = 120;
++/** How often engine stats are reported to the HUD (ms). */
++const STATS_INTERVAL_MS = 500;
++/** How often adaptive quality re-evaluates the particle budget (ms). */
++const ADAPT_INTERVAL_MS = 1500;
+ 
+ /** All gesture modes the particle system understands. */
+ export type GestureMode =
+   | 'idle'
+-  | 'attract'   // open palm pull
+-  | 'repel'     // push away
++  | 'attract'   // fist / thumbs up — pull particles in
++  | 'repel'     // open palm — push away
+   | 'swirl'     // circular motion around hand
+   | 'vortex'    // full 3D tornado around hand
+   | 'explode'   // shockwave outward from hand
+@@ -44,27 +56,65 @@ export interface GestureInput {
+   mode: GestureMode;
+ }
+ 
++/** Live engine telemetry shown in the HUD. */
++export interface EngineStats {
++  fps: number;
++  particles: number;
++  shape: string;
++  palette: string;
++}
++
+ export interface ParticleSystemHandles {
+   triggerBurst: (worldX: number, worldY: number) => void;
++  /** Radial shockwave impulse from a world position (open → fist slam). */
++  triggerShockwave: (worldX: number, worldY: number) => void;
+   cycleColor: () => void;
+   cycleShape: () => void;
+   reset: () => void;
+   /** Multiply every particle size by `factor` (clamped to [0.2, 4.0]) */
+   scaleSize: (factor: number) => void;
++  /** Move the camera along the zoom axis by `delta` (negative = zoom in). */
++  zoomCamera: (delta: number) => void;
+   /** Show/hide the fog so the camera background can show through */
+   setCamBg: (enabled: boolean) => void;
+ }
+ 
++interface UseParticleSystemOptions {
++  /** Called ~2×/second with live engine stats (for the HUD). */
++  onStats?: (stats: EngineStats) => void;
++}
++
++/** Pick an initial particle budget from the device's capabilities. */
++function detectTargetCount(): number {
++  if (typeof window === 'undefined') return 6000;
++  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
++  if (coarse) return 3000; // phones / tablets
++  const cores = navigator.hardwareConcurrency ?? 4;
++  return cores >= 8 ? MAX_PARTICLES : 6000;
++}
++
+ /** Initialises and drives the Three.js particle system inside `container`. */
+ export function useParticleSystem(
+   containerRef: React.RefObject<HTMLDivElement | null>,
+   gestureRef: React.RefObject<GestureInput>,
++  options?: UseParticleSystemOptions,
+ ): ParticleSystemHandles {
+   const stateRef = useRef({
+     paletteIndex: 0,
+     shapeIndex: 0,
+     sizeMultiplier: 1.0,
+   });
++  /** Currently simulated particle count (adaptive). */
++  const activeCountRef = useRef(6000);
++  /** Device-tuned target the adaptive system climbs back towards. */
++  const targetCountRef = useRef(6000);
++  /** Latest stats callback — kept in a ref so the effect never re-runs. */
++  const onStatsRef = useRef<((stats: EngineStats) => void) | undefined>(
++    options?.onStats,
++  );
++  useEffect(() => {
++    onStatsRef.current = options?.onStats;
++  });
+ 
+   const positions = useRef(new Float32Array(MAX_PARTICLES * 3));
+   const velocities = useRef(new Float32Array(MAX_PARTICLES * 3));
+@@ -132,6 +182,11 @@ export function useParticleSystem(
+     const container = containerRef.current;
+     if (!container) return;
+ 
++    // Device-tuned particle budget
++    targetCountRef.current = detectTargetCount();
++    activeCountRef.current = targetCountRef.current;
++    const targetCount = targetCountRef.current;
++
+     const scene = new THREE.Scene();
+     scene.fog = new THREE.FogExp2(0x000005, 0.02);
+     scene.add(new THREE.AmbientLight(0x404060, 1.2));
+@@ -147,6 +202,7 @@ export function useParticleSystem(
+     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+     renderer.setSize(window.innerWidth, window.innerHeight);
++    renderer.domElement.style.touchAction = 'none';
+     container.appendChild(renderer.domElement);
+ 
+     initParticles();
+@@ -154,6 +210,7 @@ export function useParticleSystem(
+     geometry.setAttribute('position', new THREE.BufferAttribute(positions.current, 3));
+     geometry.setAttribute('color', new THREE.BufferAttribute(colors.current, 3));
+     geometry.setAttribute('size', new THREE.BufferAttribute(sizes.current, 1));
++    geometry.setDrawRange(0, activeCountRef.current);
+ 
+     const material = new THREE.ShaderMaterial({
+       vertexShader: `
+@@ -184,6 +241,13 @@ export function useParticleSystem(
+     const points = new THREE.Points(geometry, material);
+     scene.add(points);
+ 
++    /** Change how many particles are simulated (adaptive quality). */
++    const setActiveCount = (n: number) => {
++      const clamped = Math.max(MIN_PARTICLES, Math.min(MAX_PARTICLES, Math.round(n)));
++      activeCountRef.current = clamped;
++      geometry.setDrawRange(0, clamped);
++    };
++
+     const onResize = () => {
+       camera.aspect = window.innerWidth / window.innerHeight;
+       camera.updateProjectionMatrix();
+@@ -191,7 +255,7 @@ export function useParticleSystem(
+     };
+     window.addEventListener('resize', onResize);
+ 
+-    // Mouse drag / wheel fallback
++    // ── Mouse drag / wheel + touch fallback ─────────────────────────────────
+     let isDragging = false, lastX = 0, lastY = 0;
+     const onDown = (e: MouseEvent) => { isDragging = true; lastX = e.clientX; lastY = e.clientY; };
+     const onUp = () => { isDragging = false; };
+@@ -202,13 +266,54 @@ export function useParticleSystem(
+       lastX = e.clientX; lastY = e.clientY;
+     };
+     const onWheel = (e: WheelEvent) => {
+-      camera.position.z = THREE.MathUtils.clamp(camera.position.z + e.deltaY * 0.02, 15, 120);
++      camera.position.z = THREE.MathUtils.clamp(camera.position.z + e.deltaY * 0.02, ZOOM_MIN, ZOOM_MAX);
+     };
+     renderer.domElement.addEventListener('mousedown', onDown);
+     window.addEventListener('mouseup', onUp);
+     window.addEventListener('mousemove', onMove);
+     renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
+ 
++    // Touch: one finger rotates, two fingers pinch-zoom
++    let touchLast: { x: number; y: number } | null = null;
++    let pinchStartDist = 0;
++    let pinchStartZoom = camera.position.z;
++    const touchDist = (e: TouchEvent) =>
++      Math.hypot(
++        e.touches[0].clientX - e.touches[1].clientX,
++        e.touches[0].clientY - e.touches[1].clientY,
++      );
++    const onTouchStart = (e: TouchEvent) => {
++      if (e.touches.length === 1) {
++        touchLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
++      } else if (e.touches.length === 2) {
++        pinchStartDist = touchDist(e);
++        pinchStartZoom = camera.position.z;
++        touchLast = null;
++      }
++    };
++    const onTouchMove = (e: TouchEvent) => {
++      e.preventDefault(); // keep the gesture for ourselves
++      if (e.touches.length === 1 && touchLast) {
++        points.rotation.y += (e.touches[0].clientX - touchLast.x) * 0.005;
++        points.rotation.x += (e.touches[0].clientY - touchLast.y) * 0.005;
++        touchLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
++      } else if (e.touches.length === 2 && pinchStartDist > 0) {
++        const d = touchDist(e);
++        if (d > 0) {
++          camera.position.z = THREE.MathUtils.clamp(
++            pinchStartZoom * (pinchStartDist / d),
++            ZOOM_MIN,
++            ZOOM_MAX,
++          );
++        }
++      }
++    };
++    const onTouchEnd = () => { touchLast = null; pinchStartDist = 0; };
++    renderer.domElement.addEventListener('touchstart', onTouchStart, { passive: true });
++    renderer.domElement.addEventListener('touchmove', onTouchMove, { passive: false });
++    renderer.domElement.addEventListener('touchend', onTouchEnd);
++    renderer.domElement.addEventListener('touchcancel', onTouchEnd);
++
+     const clock = new THREE.Clock();
+     threeRef.current = { renderer, scene, camera, points, geometry, animId: 0, clock, time: 0 };
+ 
+@@ -225,20 +330,36 @@ export function useParticleSystem(
+     let modeStrength = 0;
+     let lastMode: GestureMode = 'idle';
+ 
++    // Telemetry / adaptive-quality bookkeeping
++    let fpsEMA = 60;
++    let lastStatsAt = 0;
++    let lastAdaptAt = 0;
++
+     function animate() {
+-      const three = threeRef.current!;
++      const three = threeRef.current;
++      if (!three) return;
+       three.animId = requestAnimationFrame(animate);
+ 
+-      const dt = Math.min(three.clock.getDelta(), 0.05);
++      const rawDt = three.clock.getDelta();
++      const dt = Math.min(rawDt, 0.05); // clamp huge jumps (tab switches)
+       three.time += dt;
+ 
++      // dt normalised to a 60 fps reference frame — keeps the tuned feel of
++      // the physics identical on 30/60/120/144 Hz displays.
++      const dt60 = dt * 60;
++
++      // FPS estimate (ignore absurd gaps, e.g. after returning to the tab)
++      if (rawDt > 0 && rawDt < 0.25) {
++        fpsEMA += (1 / rawDt - fpsEMA) * 0.08;
++      }
++
+       const g = gestureRef.current!;
+ 
+       // ── Adaptive smoothing ────────────────────────────────────────────
+       const speed = Math.hypot(g.handX - prevRawX, g.handY - prevRawY) / Math.max(dt, 1e-4);
+       prevRawX = g.handX; prevRawY = g.handY;
+       // alpha between 0.08 (still hand, max smoothing) and 0.45 (fast hand, responsive)
+-      const alpha = THREE.MathUtils.clamp(0.08 + speed * 0.12, 0.08, 0.45);
++      const alpha = THREE.MathUtils.clamp(0.08 + speed * 0.12, 0.08, 0.45) * dt60;
+       g.smoothX += (g.handX - g.smoothX) * alpha;
+       g.smoothY += (g.handY - g.smoothY) * alpha;
+ 
+@@ -270,7 +391,8 @@ export function useParticleSystem(
+       const sMidX = (handWorldX + hand2WorldX) * 0.5;
+       const sMidY = (handWorldY + hand2WorldY) * 0.5;
+ 
+-      for (let i = 0; i < MAX_PARTICLES; i++) {
++      const count = activeCountRef.current;
++      for (let i = 0; i < count; i++) {
+         const ix = i * 3, iy = i * 3 + 1, iz = i * 3 + 2;
+         let px = pos[ix], py = pos[iy], pz = pos[iz];
+         let vx = vel[ix], vy = vel[iy], vz = vel[iz];
+@@ -366,15 +488,16 @@ export function useParticleSystem(
+ 
+         // Spring toward base shape (weakened while a gesture is active,
+         // so gestures visibly "win" against the home shape)
+-        const spring = 0.0025 * (1 - S * 0.7);
++        const spring = 0.0025 * (1 - S * 0.7) * dt60;
+         vx += (bp[ix] - px) * spring;
+         vy += (bp[iy] - py) * spring;
+         vz += (bp[iz] - pz) * spring;
+ 
+-        // Damping
+-        vx *= 0.96; vy *= 0.96; vz *= 0.96;
++        // Damping — pow() form is frame-rate independent
++        const damp = Math.pow(0.96, dt60);
++        vx *= damp; vy *= damp; vz *= damp;
+ 
+-        px += vx; py += vy; pz += vz;
++        px += vx * dt60; py += vy * dt60; pz += vz * dt60;
+ 
+         // Wrap boundaries
+         if (px > BOUNDS) px = -BOUNDS; else if (px < -BOUNDS) px = BOUNDS;
+@@ -387,21 +510,52 @@ export function useParticleSystem(
+ 
+       geometry.attributes.position.needsUpdate = true;
+ 
+-      three.points.rotation.y += 0.0009;
++      three.points.rotation.y += 0.0009 * dt60;
+       three.points.rotation.x = Math.sin(three.time * 0.05) * 0.05;
+ 
++      // ── Adaptive quality: trade particle count for a stable frame rate ──
++      const nowMs = performance.now();
++      if (nowMs - lastAdaptAt >= ADAPT_INTERVAL_MS) {
++        if (lastAdaptAt > 0) { // skip the very first tick (no data yet)
++          const n = activeCountRef.current;
++          if (fpsEMA < 42 && n > MIN_PARTICLES) {
++            setActiveCount(n * 0.75);
++          } else if (fpsEMA > 57 && n < targetCount) {
++            setActiveCount(Math.min(targetCount, n * 1.2));
++          }
++        }
++        lastAdaptAt = nowMs;
++      }
++
++      // ── Report engine stats to the HUD (~2×/s, no re-render storms) ────
++      if (nowMs - lastStatsAt >= STATS_INTERVAL_MS) {
++        lastStatsAt = nowMs;
++        onStatsRef.current?.({
++          fps: Math.max(0, Math.round(fpsEMA)),
++          particles: activeCountRef.current,
++          shape: SHAPE_LABELS[SHAPES[stateRef.current.shapeIndex]],
++          palette: PALETTE_NAMES[stateRef.current.paletteIndex] ?? '—',
++        });
++      }
++
+       renderer.render(scene, camera);
+     }
+     animate();
+ 
+     return () => {
+-      cancelAnimationFrame(threeRef.current!.animId);
++      const three = threeRef.current;
++      if (three) cancelAnimationFrame(three.animId);
+       window.removeEventListener('resize', onResize);
+       renderer.domElement.removeEventListener('mousedown', onDown);
+       window.removeEventListener('mouseup', onUp);
+       window.removeEventListener('mousemove', onMove);
+       renderer.domElement.removeEventListener('wheel', onWheel);
++      renderer.domElement.removeEventListener('touchstart', onTouchStart);
++      renderer.domElement.removeEventListener('touchmove', onTouchMove);
++      renderer.domElement.removeEventListener('touchend', onTouchEnd);
++      renderer.domElement.removeEventListener('touchcancel', onTouchEnd);
+       renderer.dispose();
++      renderer.forceContextLoss();
+       geometry.dispose();
+       material.dispose();
+       if (container.contains(renderer.domElement)) container.removeChild(renderer.domElement);
+@@ -415,8 +569,9 @@ export function useParticleSystem(
+   const triggerBurst = useCallback((worldX: number, worldY: number) => {
+     const pos = positions.current;
+     const vel = velocities.current;
++    const count = activeCountRef.current;
+     for (let n = 0; n < 150; n++) {
+-      const i = Math.floor(Math.random() * MAX_PARTICLES);
++      const i = Math.floor(Math.random() * count);
+       const angle = Math.random() * Math.PI * 2;
+       const speed = randRange(0.3, 1.2);
+       pos[i * 3] = worldX + randRange(-0.5, 0.5);
+@@ -428,6 +583,23 @@ export function useParticleSystem(
+     }
+   }, []);
+ 
++  const triggerShockwave = useCallback((worldX: number, worldY: number) => {
++    const pos = positions.current;
++    const vel = velocities.current;
++    const count = activeCountRef.current;
++    for (let i = 0; i < count; i++) {
++      const ix = i * 3;
++      const dx = pos[ix] - worldX;
++      const dy = pos[ix + 1] - worldY;
++      const dz = pos[ix + 2];
++      const d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 2;
++      const force = Math.min(320 / (d * d), 8); // strong core, fast falloff
++      vel[ix] += (dx / d) * force;
++      vel[ix + 1] += (dy / d) * force;
++      vel[ix + 2] += (dz / d) * force;
++    }
++  }, []);
++
+   const cycleColor = useCallback(() => {
+     stateRef.current.paletteIndex =
+       (stateRef.current.paletteIndex + 1) % COLOR_PALETTES.length;
+@@ -456,6 +628,8 @@ export function useParticleSystem(
+       geometry.attributes.position.needsUpdate = true;
+       geometry.attributes.color.needsUpdate = true;
+       geometry.attributes.size.needsUpdate = true;
++      geometry.setDrawRange(0, targetCountRef.current);
++      activeCountRef.current = targetCountRef.current;
+       camera.position.set(0, 0, 55);
+       points.rotation.set(0, 0, 0);
+     }
+@@ -474,6 +648,16 @@ export function useParticleSystem(
+     }
+   }, []);
+ 
++  const zoomCamera = useCallback((delta: number) => {
++    const three = threeRef.current;
++    if (!three) return;
++    three.camera.position.z = THREE.MathUtils.clamp(
++      three.camera.position.z + delta,
++      ZOOM_MIN,
++      ZOOM_MAX,
++    );
++  }, []);
++
+   const setCamBg = useCallback((enabled: boolean) => {
+     const three = threeRef.current;
+     if (!three) return;
+@@ -484,5 +668,14 @@ export function useParticleSystem(
+     three.renderer.domElement.style.background = enabled ? 'transparent' : '';
+   }, []);
+ 
+-  return { triggerBurst, cycleColor, cycleShape, reset, scaleSize, setCamBg };
++  return {
++    triggerBurst,
++    triggerShockwave,
++    cycleColor,
++    cycleShape,
++    reset,
++    scaleSize,
++    zoomCamera,
++    setCamBg,
++  };
+ }
+diff --git a/lib/gestures.ts b/lib/gestures.ts
+index e00a4a1..8735290 100644
+--- a/lib/gestures.ts
++++ b/lib/gestures.ts
+@@ -446,6 +446,8 @@
+     private pinchActive = false;
+     private pinchOriginX = 0;
+     private pinchOriginY = 0;
++    /** True until the first update() after a reset() — used to re-anchor hold timing */
++    private fresh = true;
+   
+     constructor(options: EngineOptions = {}) {
+       this.opts = {
+@@ -527,6 +529,12 @@
+       // ── Stable gesture + start/end/grab/release events ──
+       const stable = this.stabilizer.push(raw.gesture);
+       let justStarted = false;
++      if (this.fresh) {
++        // First frame after reset(): anchor hold timing to now instead of
++        // leaking a stale stableSinceT from a previous detection session.
++        this.stableSinceT = t;
++        this.fresh = false;
++      }
+       if (stable !== this.stableGesture) {
+         const prev = this.stableGesture;
+         events.push({ type: 'gestureEnd', gesture: prev, x: raw.palmX, y: raw.palmY, t });
+@@ -583,8 +591,11 @@
+       this.posHistory = [];
+       this.vX = 0;
+       this.vY = 0;
++      this.smOpen = 0;
++      this.lastSwipeT = -1e9;
+       if (this.pinchActive) this.pinchActive = false;
+       this.stableGesture = 'neutral';
++      this.fresh = true;
+     }
+   }
+   
+\ No newline at end of file
+diff --git a/lib/particleShapes.ts b/lib/particleShapes.ts
+index 79e6222..230e9c8 100644
+--- a/lib/particleShapes.ts
++++ b/lib/particleShapes.ts
+@@ -1,6 +1,7 @@
+-// ─── Particle shape generators & colour palettes (v2) ───────────────────────
+-  // New shapes: heart, helix (DNA), wave, saturn
+-  
++// ─── Particle shape generators & colour palettes (v3) ───────────────────────
++  // v3 additions: butterfly shape, aurora + rainbow palettes,
++  // display labels for shapes & palettes (used by the HUD).
++
+   export type ShapeName =
+     | 'sphere'
+     | 'torus'
+@@ -9,28 +10,49 @@
+     | 'heart'
+     | 'helix'
+     | 'wave'
+-    | 'saturn';
+-  
++    | 'saturn'
++    | 'butterfly';
++
+   export const SHAPES: ShapeName[] = [
+-    'sphere', 'torus', 'cube', 'galaxy', 'heart', 'helix', 'wave', 'saturn',
++    'sphere', 'torus', 'cube', 'galaxy', 'heart', 'helix', 'wave', 'saturn', 'butterfly',
+   ];
+-  
++
++  /** Human-readable names, keyed by shape (for the HUD / guide). */
++  export const SHAPE_LABELS: Record<ShapeName, string> = {
++    sphere: 'Sphere',
++    torus: 'Torus',
++    cube: 'Cube',
++    galaxy: 'Galaxy',
++    heart: 'Heart',
++    helix: 'Helix',
++    wave: 'Wave',
++    saturn: 'Saturn',
++    butterfly: 'Butterfly',
++  };
++
+   /** RGB triplets, each channel in [0, 1] */
+   export type RGBTriplet = [number, number, number];
+-  
++
+   export const COLOR_PALETTES: RGBTriplet[][] = [
+-    [[0.48, 0.97, 1.0], [0.2, 0.6, 1.0], [0.7, 0.3, 1.0]],  // cyan / blue / purple
++    [[0.48, 0.97, 1.0], [0.2, 0.6, 1.0], [0.7, 0.3, 1.0]],  // nebula
+     [[1.0, 0.35, 0.5], [1.0, 0.6, 0.2], [1.0, 0.85, 0.3]],  // fire
+-    [[0.3, 1.0, 0.5], [0.1, 0.8, 0.6], [0.6, 1.0, 0.3]],    // matrix green
+-    [[1.0, 0.4, 0.9], [0.6, 0.3, 1.0], [0.3, 0.7, 1.0]],    // magenta / violet
++    [[0.3, 1.0, 0.5], [0.1, 0.8, 0.6], [0.6, 1.0, 0.3]],    // matrix
++    [[1.0, 0.4, 0.9], [0.6, 0.3, 1.0], [0.3, 0.7, 1.0]],    // magenta
+     [[1.0, 0.85, 0.6], [1.0, 0.65, 0.3], [0.9, 0.4, 0.7]],  // sunset
+-    [[0.8, 0.9, 1.0], [0.55, 0.7, 1.0], [1.0, 1.0, 1.0]],   // ice / starlight
++    [[0.8, 0.9, 1.0], [0.55, 0.7, 1.0], [1.0, 1.0, 1.0]],   // ice
++    [[0.25, 1.0, 0.75], [0.35, 0.55, 1.0], [0.75, 0.4, 1.0]], // aurora
++    [[1.0, 0.35, 0.35], [1.0, 0.8, 0.25], [0.35, 1.0, 0.45], [0.35, 0.75, 1.0], [0.85, 0.45, 1.0]], // rainbow
+   ];
+-  
++
++  /** Human-readable palette names, parallel to COLOR_PALETTES. */
++  export const PALETTE_NAMES: string[] = [
++    'Nebula', 'Fire', 'Matrix', 'Magenta', 'Sunset', 'Ice', 'Aurora', 'Rainbow',
++  ];
++
+   export function randRange(a: number, b: number): number {
+     return a + Math.random() * (b - a);
+   }
+-  
++
+   export function shapePosition(shape: ShapeName): [number, number, number] {
+     switch (shape) {
+       case 'sphere': {
+@@ -124,5 +146,18 @@
+         const r = randRange(14, 22);
+         return [Math.cos(theta) * r, randRange(-0.6, 0.6), Math.sin(theta) * r];
+       }
++      case 'butterfly': {
++        // TEM Fay's butterfly curve, looped many times for density
++        const t = Math.random() * Math.PI * 24;
++        const r = Math.exp(Math.cos(t))
++          - 2 * Math.cos(4 * t)
++          - Math.pow(Math.sin(t / 12), 5);
++        const k = randRange(4.0, 4.6); // scale to ~±18 world units
++        return [
++          Math.sin(t) * r * k,
++          Math.cos(t) * r * k + 1,
++          randRange(-1.2, 1.2),
++        ];
++      }
+     }
+-  }
+\ No newline at end of file
++  }
+diff --git a/package-lock.json b/package-lock.json
+index b928f6c..1c2ed99 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -8,6 +8,7 @@
+       "name": "hand-gesture",
+       "version": "0.1.0",
+       "dependencies": {
++        "@mediapipe/hands": "0.4.1675469240",
+         "next": "16.3.3",
+         "react": "19.2.8",
+         "react-dom": "19.2.8",
+@@ -1127,6 +1128,12 @@
+         "@jridgewell/sourcemap-codec": "^1.4.14"
+       }
+     },
++    "node_modules/@mediapipe/hands": {
++      "version": "0.4.1675469240",
++      "resolved": "https://registry.npmjs.org/@mediapipe/hands/-/hands-0.4.1675469240.tgz",
++      "integrity": "sha512-GxoZvL1mmhJxFxjuyj7vnC++JIuInGznHBin5c7ZSq/RbcnGyfEcJrkM/bMu5K1Mz/2Ko+vEX6/+wewmEHPrHg==",
++      "license": "Apache-2.0"
++    },
+     "node_modules/@napi-rs/wasm-runtime": {
+       "version": "1.2.3",
+       "resolved": "https://registry.npmjs.org/@napi-rs/wasm-runtime/-/wasm-runtime-1.2.3.tgz",
+diff --git a/package.json b/package.json
+index b36cc6e..5754df3 100644
+--- a/package.json
++++ b/package.json
+@@ -1,14 +1,16 @@
+ {
+   "name": "hand-gesture",
+-  "version": "0.1.0",
++  "version": "1.0.0",
+   "private": true,
+   "scripts": {
+     "dev": "next dev",
+     "build": "next build",
+     "start": "next start",
+-    "lint": "eslint"
++    "lint": "eslint",
++    "typecheck": "tsc --noEmit"
+   },
+   "dependencies": {
++    "@mediapipe/hands": "0.4.1675469240",
+     "next": "16.3.3",
+     "react": "19.2.8",
+     "react-dom": "19.2.8",

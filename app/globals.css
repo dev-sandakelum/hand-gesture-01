@@ -11,3 +11,9 @@ body {
   width: 100%;
   font-family: 'Segoe UI', Arial, sans-serif;
 }
+
+/* Mobile polish: no tap flashes or long-press callouts on the control surface */
+* {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}

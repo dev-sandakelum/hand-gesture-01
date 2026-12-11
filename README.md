@@ -1,36 +1,108 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ✨ Hand Gesture Particle System
 
-## Getting Started
+A real-time, webcam-controlled 3D particle playground built with **Next.js 16**, **Three.js** and **MediaPipe Hands**. Control gravity, vortices, shockwaves and more with 15 recognised hand gestures — including two-hand stretching, swipe controls and motion events.
 
-First, run the development server:
+## Features
+
+- 🖐️ **Two-hand tracking** with per-hand gesture engines (stable slot assignment via handedness)
+- 🌀 **9 particle shapes** — sphere, torus, cube, galaxy, heart, helix, wave, saturn, butterfly
+- 🎨 **8 colour palettes** — Nebula, Fire, Matrix, Magenta, Sunset, Ice, Aurora, Rainbow
+- ⚡ **Adaptive quality** — the engine scales the particle budget (2.5k–8k) to hold a stable frame rate on any device
+- 📊 **Live HUD** — FPS, particle count, detected hands, current shape & palette
+- 🧲 **Rich physics modes** — attract, repel, swirl, vortex, gravity well, wave, pinch-condense, two-hand stretch and shockwaves
+- 🖱️ **Mouse + touch + keyboard fallbacks** — rotate (drag / one finger), zoom (wheel / pinch / `+` `−`), shortcuts for every action
+- 📷 **Camera background mode** and cross-browser fullscreen (incl. Safari/iOS)
+- 🛡️ **Robust by design** — pinned MediaPipe version, init watchdog with retry UI, full camera/inference teardown on unmount, frame-rate-independent physics (identical feel at 30–144 Hz)
+
+## Getting started
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000>, allow camera access and raise a hand.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+> **Note:** the camera API requires a secure context — use `localhost` or HTTPS in production.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Other scripts
 
-## Learn More
+```bash
+npm run build      # production build
+npm run start      # serve the production build
+npm run lint       # ESLint (next/core-web-vitals + next/typescript)
+npm run typecheck  # TypeScript, no emit
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Gesture reference
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Press **📖 Guide** (or hit `G`) in the app for the always-available in-app reference.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Continuous modes
 
-## Deploy on Vercel
+| Gesture | Action |
+| --- | --- |
+| ✊ Fist | Attract — pull the cloud in |
+| ✋ Open palm / 🖐 four | Repel — push particles away |
+| 👍 Thumbs up | Attract |
+| ☝️ Point | Vortex — 3D tornado |
+| 👌 OK | Gravity well — orbit & fall in |
+| 🖖 Three fingers | Wave — travelling ripple |
+| 🤏 Pinch | Burst on close, then condense into a ball |
+| 🙌 Two hands | Stretch the cloud between your palms |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### One-shot actions
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Gesture | Action |
+| --- | --- |
+| ✌️ Peace | Cycle shape |
+| 🤘 Rock | Cycle palette |
+| 🤙 Shaka | Grow particles ×1.25 |
+| 🔫 L shape | Shrink particles ×0.8 |
+| 👎 Thumbs down | Reset scene |
+
+### Motion
+
+| Motion | Action |
+| --- | --- |
+| Swipe left / right | Cycle palette / cycle shape |
+| Swipe up / down | Zoom camera in / out |
+| Open → fist (slam) | Shockwave blast |
+
+### Keyboard
+
+`C` colour · `S` shape · `R` reset · `B` camera background · `F` fullscreen · `G` guide · `+`/`−` zoom · `Esc` close guide
+
+## Tips for reliable recognition
+
+- Keep your hand 30–60 cm from the camera, palm facing it
+- Good, even lighting dramatically improves tracking
+- Hold each pose briefly — gestures are stabilised over several frames (majority voting), so quick flickers are ignored
+- A closed fist sometimes looks like a pinch; deliberate pinches (other fingers curled, thumb meeting index) fire bursts
+
+## Architecture
+
+```
+app/                    Next.js app router shell
+components/             UI — HUD, Controls, LoadingScreen, GestureGuide, GestureParticles
+hooks/
+  useMediaPipeHands     camera + MediaPipe session lifecycle, gesture → action mapping
+  useParticleSystem     Three.js scene, physics loop, adaptive quality, stats
+lib/
+  gestures              landmark classification, temporal stabiliser, GestureEngine
+                        (swipes, grab/release, pinch hysteresis, continuous controls)
+  particleShapes        shape generators + colour palettes
+```
+
+MediaPipe's JS/wasm is bundled from npm (`@mediapipe/hands`, pinned to `0.4.1675469240`); model/wasm assets are fetched from the same pinned version on jsDelivr. If the CDN is unreachable, the app shows a **retry screen** instead of hanging, and mouse/touch controls keep working.
+
+## Browser support
+
+| Browser | Status |
+| --- | --- |
+| Chrome / Edge (desktop) | ✅ Full |
+| Firefox (desktop) | ✅ Full |
+| Safari (desktop & iOS) | ✅ Full (incl. WebKit fullscreen) |
+| Any modern mobile browser | ✅ Full, with a reduced initial particle budget |
+
+Requires WebGL and a front-facing camera.

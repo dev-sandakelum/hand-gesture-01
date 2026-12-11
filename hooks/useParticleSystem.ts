@@ -4,20 +4,32 @@ import { useEffect, useRef, useCallback } from 'react';
 import * as THREE from 'three';
 import {
   COLOR_PALETTES,
+  PALETTE_NAMES,
+  SHAPE_LABELS,
   SHAPES,
   ShapeName,
   randRange,
   shapePosition,
 } from '@/lib/particleShapes';
 
-export const MAX_PARTICLES = 6000;
+/** Total GPU buffer capacity — the hard upper bound for particles. */
+export const MAX_PARTICLES = 8000;
+/** Adaptive-quality floor: never simulate fewer than this. */
+const MIN_PARTICLES = 2500;
 const BOUNDS = 40;
+/** Camera zoom limits (distance from origin). */
+const ZOOM_MIN = 15;
+const ZOOM_MAX = 120;
+/** How often engine stats are reported to the HUD (ms). */
+const STATS_INTERVAL_MS = 500;
+/** How often adaptive quality re-evaluates the particle budget (ms). */
+const ADAPT_INTERVAL_MS = 1500;
 
 /** All gesture modes the particle system understands. */
 export type GestureMode =
   | 'idle'
-  | 'attract'   // open palm pull
-  | 'repel'     // push away
+  | 'attract'   // fist / thumbs up — pull particles in
+  | 'repel'     // open palm — push away
   | 'swirl'     // circular motion around hand
   | 'vortex'    // full 3D tornado around hand
   | 'explode'   // shockwave outward from hand
@@ -44,26 +56,64 @@ export interface GestureInput {
   mode: GestureMode;
 }
 
+/** Live engine telemetry shown in the HUD. */
+export interface EngineStats {
+  fps: number;
+  particles: number;
+  shape: string;
+  palette: string;
+}
+
 export interface ParticleSystemHandles {
   triggerBurst: (worldX: number, worldY: number) => void;
+  /** Radial shockwave impulse from a world position (open → fist slam). */
+  triggerShockwave: (worldX: number, worldY: number) => void;
   cycleColor: () => void;
   cycleShape: () => void;
   reset: () => void;
   /** Multiply every particle size by `factor` (clamped to [0.2, 4.0]) */
   scaleSize: (factor: number) => void;
+  /** Move the camera along the zoom axis by `delta` (negative = zoom in). */
+  zoomCamera: (delta: number) => void;
   /** Show/hide the fog so the camera background can show through */
   setCamBg: (enabled: boolean) => void;
+}
+
+interface UseParticleSystemOptions {
+  /** Called ~2×/second with live engine stats (for the HUD). */
+  onStats?: (stats: EngineStats) => void;
+}
+
+/** Pick an initial particle budget from the device's capabilities. */
+function detectTargetCount(): number {
+  if (typeof window === 'undefined') return 6000;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  if (coarse) return 3000; // phones / tablets
+  const cores = navigator.hardwareConcurrency ?? 4;
+  return cores >= 8 ? MAX_PARTICLES : 6000;
 }
 
 /** Initialises and drives the Three.js particle system inside `container`. */
 export function useParticleSystem(
   containerRef: React.RefObject<HTMLDivElement | null>,
   gestureRef: React.RefObject<GestureInput>,
+  options?: UseParticleSystemOptions,
 ): ParticleSystemHandles {
   const stateRef = useRef({
     paletteIndex: 0,
     shapeIndex: 0,
     sizeMultiplier: 1.0,
+  });
+  /** Currently simulated particle count (adaptive). */
+  const activeCountRef = useRef(6000);
+  /** Device-tuned target the adaptive system climbs back towards. */
+  const targetCountRef = useRef(6000);
+  /** Latest stats callback — kept in a ref so the effect never re-runs. */
+  const onStatsRef = useRef<((stats: EngineStats) => void) | undefined>(
+    options?.onStats,
+  );
+  useEffect(() => {
+    onStatsRef.current = options?.onStats;
   });
 
   const positions = useRef(new Float32Array(MAX_PARTICLES * 3));
@@ -132,6 +182,11 @@ export function useParticleSystem(
     const container = containerRef.current;
     if (!container) return;
 
+    // Device-tuned particle budget
+    targetCountRef.current = detectTargetCount();
+    activeCountRef.current = targetCountRef.current;
+    const targetCount = targetCountRef.current;
+
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0x000005, 0.02);
     scene.add(new THREE.AmbientLight(0x404060, 1.2));
@@ -147,6 +202,7 @@ export function useParticleSystem(
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     initParticles();
@@ -154,6 +210,7 @@ export function useParticleSystem(
     geometry.setAttribute('position', new THREE.BufferAttribute(positions.current, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors.current, 3));
     geometry.setAttribute('size', new THREE.BufferAttribute(sizes.current, 1));
+    geometry.setDrawRange(0, activeCountRef.current);
 
     const material = new THREE.ShaderMaterial({
       vertexShader: `
@@ -184,6 +241,13 @@ export function useParticleSystem(
     const points = new THREE.Points(geometry, material);
     scene.add(points);
 
+    /** Change how many particles are simulated (adaptive quality). */
+    const setActiveCount = (n: number) => {
+      const clamped = Math.max(MIN_PARTICLES, Math.min(MAX_PARTICLES, Math.round(n)));
+      activeCountRef.current = clamped;
+      geometry.setDrawRange(0, clamped);
+    };
+
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
@@ -191,7 +255,7 @@ export function useParticleSystem(
     };
     window.addEventListener('resize', onResize);
 
-    // Mouse drag / wheel fallback
+    // ── Mouse drag / wheel + touch fallback ─────────────────────────────────
     let isDragging = false, lastX = 0, lastY = 0;
     const onDown = (e: MouseEvent) => { isDragging = true; lastX = e.clientX; lastY = e.clientY; };
     const onUp = () => { isDragging = false; };
@@ -202,12 +266,53 @@ export function useParticleSystem(
       lastX = e.clientX; lastY = e.clientY;
     };
     const onWheel = (e: WheelEvent) => {
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z + e.deltaY * 0.02, 15, 120);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z + e.deltaY * 0.02, ZOOM_MIN, ZOOM_MAX);
     };
     renderer.domElement.addEventListener('mousedown', onDown);
     window.addEventListener('mouseup', onUp);
     window.addEventListener('mousemove', onMove);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
+
+    // Touch: one finger rotates, two fingers pinch-zoom
+    let touchLast: { x: number; y: number } | null = null;
+    let pinchStartDist = 0;
+    let pinchStartZoom = camera.position.z;
+    const touchDist = (e: TouchEvent) =>
+      Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY,
+      );
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        touchLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      } else if (e.touches.length === 2) {
+        pinchStartDist = touchDist(e);
+        pinchStartZoom = camera.position.z;
+        touchLast = null;
+      }
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      e.preventDefault(); // keep the gesture for ourselves
+      if (e.touches.length === 1 && touchLast) {
+        points.rotation.y += (e.touches[0].clientX - touchLast.x) * 0.005;
+        points.rotation.x += (e.touches[0].clientY - touchLast.y) * 0.005;
+        touchLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      } else if (e.touches.length === 2 && pinchStartDist > 0) {
+        const d = touchDist(e);
+        if (d > 0) {
+          camera.position.z = THREE.MathUtils.clamp(
+            pinchStartZoom * (pinchStartDist / d),
+            ZOOM_MIN,
+            ZOOM_MAX,
+          );
+        }
+      }
+    };
+    const onTouchEnd = () => { touchLast = null; pinchStartDist = 0; };
+    renderer.domElement.addEventListener('touchstart', onTouchStart, { passive: true });
+    renderer.domElement.addEventListener('touchmove', onTouchMove, { passive: false });
+    renderer.domElement.addEventListener('touchend', onTouchEnd);
+    renderer.domElement.addEventListener('touchcancel', onTouchEnd);
 
     const clock = new THREE.Clock();
     threeRef.current = { renderer, scene, camera, points, geometry, animId: 0, clock, time: 0 };
@@ -225,12 +330,28 @@ export function useParticleSystem(
     let modeStrength = 0;
     let lastMode: GestureMode = 'idle';
 
+    // Telemetry / adaptive-quality bookkeeping
+    let fpsEMA = 60;
+    let lastStatsAt = 0;
+    let lastAdaptAt = 0;
+
     function animate() {
-      const three = threeRef.current!;
+      const three = threeRef.current;
+      if (!three) return;
       three.animId = requestAnimationFrame(animate);
 
-      const dt = Math.min(three.clock.getDelta(), 0.05);
+      const rawDt = three.clock.getDelta();
+      const dt = Math.min(rawDt, 0.05); // clamp huge jumps (tab switches)
       three.time += dt;
+
+      // dt normalised to a 60 fps reference frame — keeps the tuned feel of
+      // the physics identical on 30/60/120/144 Hz displays.
+      const dt60 = dt * 60;
+
+      // FPS estimate (ignore absurd gaps, e.g. after returning to the tab)
+      if (rawDt > 0 && rawDt < 0.25) {
+        fpsEMA += (1 / rawDt - fpsEMA) * 0.08;
+      }
 
       const g = gestureRef.current!;
 
@@ -238,7 +359,7 @@ export function useParticleSystem(
       const speed = Math.hypot(g.handX - prevRawX, g.handY - prevRawY) / Math.max(dt, 1e-4);
       prevRawX = g.handX; prevRawY = g.handY;
       // alpha between 0.08 (still hand, max smoothing) and 0.45 (fast hand, responsive)
-      const alpha = THREE.MathUtils.clamp(0.08 + speed * 0.12, 0.08, 0.45);
+      const alpha = THREE.MathUtils.clamp(0.08 + speed * 0.12, 0.08, 0.45) * dt60;
       g.smoothX += (g.handX - g.smoothX) * alpha;
       g.smoothY += (g.handY - g.smoothY) * alpha;
 
@@ -270,7 +391,8 @@ export function useParticleSystem(
       const sMidX = (handWorldX + hand2WorldX) * 0.5;
       const sMidY = (handWorldY + hand2WorldY) * 0.5;
 
-      for (let i = 0; i < MAX_PARTICLES; i++) {
+      const count = activeCountRef.current;
+      for (let i = 0; i < count; i++) {
         const ix = i * 3, iy = i * 3 + 1, iz = i * 3 + 2;
         let px = pos[ix], py = pos[iy], pz = pos[iz];
         let vx = vel[ix], vy = vel[iy], vz = vel[iz];
@@ -366,15 +488,16 @@ export function useParticleSystem(
 
         // Spring toward base shape (weakened while a gesture is active,
         // so gestures visibly "win" against the home shape)
-        const spring = 0.0025 * (1 - S * 0.7);
+        const spring = 0.0025 * (1 - S * 0.7) * dt60;
         vx += (bp[ix] - px) * spring;
         vy += (bp[iy] - py) * spring;
         vz += (bp[iz] - pz) * spring;
 
-        // Damping
-        vx *= 0.96; vy *= 0.96; vz *= 0.96;
+        // Damping — pow() form is frame-rate independent
+        const damp = Math.pow(0.96, dt60);
+        vx *= damp; vy *= damp; vz *= damp;
 
-        px += vx; py += vy; pz += vz;
+        px += vx * dt60; py += vy * dt60; pz += vz * dt60;
 
         // Wrap boundaries
         if (px > BOUNDS) px = -BOUNDS; else if (px < -BOUNDS) px = BOUNDS;
@@ -387,21 +510,52 @@ export function useParticleSystem(
 
       geometry.attributes.position.needsUpdate = true;
 
-      three.points.rotation.y += 0.0009;
+      three.points.rotation.y += 0.0009 * dt60;
       three.points.rotation.x = Math.sin(three.time * 0.05) * 0.05;
+
+      // ── Adaptive quality: trade particle count for a stable frame rate ──
+      const nowMs = performance.now();
+      if (nowMs - lastAdaptAt >= ADAPT_INTERVAL_MS) {
+        if (lastAdaptAt > 0) { // skip the very first tick (no data yet)
+          const n = activeCountRef.current;
+          if (fpsEMA < 42 && n > MIN_PARTICLES) {
+            setActiveCount(n * 0.75);
+          } else if (fpsEMA > 57 && n < targetCount) {
+            setActiveCount(Math.min(targetCount, n * 1.2));
+          }
+        }
+        lastAdaptAt = nowMs;
+      }
+
+      // ── Report engine stats to the HUD (~2×/s, no re-render storms) ────
+      if (nowMs - lastStatsAt >= STATS_INTERVAL_MS) {
+        lastStatsAt = nowMs;
+        onStatsRef.current?.({
+          fps: Math.max(0, Math.round(fpsEMA)),
+          particles: activeCountRef.current,
+          shape: SHAPE_LABELS[SHAPES[stateRef.current.shapeIndex]],
+          palette: PALETTE_NAMES[stateRef.current.paletteIndex] ?? '—',
+        });
+      }
 
       renderer.render(scene, camera);
     }
     animate();
 
     return () => {
-      cancelAnimationFrame(threeRef.current!.animId);
+      const three = threeRef.current;
+      if (three) cancelAnimationFrame(three.animId);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('mousedown', onDown);
       window.removeEventListener('mouseup', onUp);
       window.removeEventListener('mousemove', onMove);
       renderer.domElement.removeEventListener('wheel', onWheel);
+      renderer.domElement.removeEventListener('touchstart', onTouchStart);
+      renderer.domElement.removeEventListener('touchmove', onTouchMove);
+      renderer.domElement.removeEventListener('touchend', onTouchEnd);
+      renderer.domElement.removeEventListener('touchcancel', onTouchEnd);
       renderer.dispose();
+      renderer.forceContextLoss();
       geometry.dispose();
       material.dispose();
       if (container.contains(renderer.domElement)) container.removeChild(renderer.domElement);
@@ -415,8 +569,9 @@ export function useParticleSystem(
   const triggerBurst = useCallback((worldX: number, worldY: number) => {
     const pos = positions.current;
     const vel = velocities.current;
+    const count = activeCountRef.current;
     for (let n = 0; n < 150; n++) {
-      const i = Math.floor(Math.random() * MAX_PARTICLES);
+      const i = Math.floor(Math.random() * count);
       const angle = Math.random() * Math.PI * 2;
       const speed = randRange(0.3, 1.2);
       pos[i * 3] = worldX + randRange(-0.5, 0.5);
@@ -425,6 +580,23 @@ export function useParticleSystem(
       vel[i * 3] = Math.cos(angle) * speed;
       vel[i * 3 + 1] = Math.sin(angle) * speed;
       vel[i * 3 + 2] = randRange(-0.3, 0.3);
+    }
+  }, []);
+
+  const triggerShockwave = useCallback((worldX: number, worldY: number) => {
+    const pos = positions.current;
+    const vel = velocities.current;
+    const count = activeCountRef.current;
+    for (let i = 0; i < count; i++) {
+      const ix = i * 3;
+      const dx = pos[ix] - worldX;
+      const dy = pos[ix + 1] - worldY;
+      const dz = pos[ix + 2];
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 2;
+      const force = Math.min(320 / (d * d), 8); // strong core, fast falloff
+      vel[ix] += (dx / d) * force;
+      vel[ix + 1] += (dy / d) * force;
+      vel[ix + 2] += (dz / d) * force;
     }
   }, []);
 
@@ -456,6 +628,8 @@ export function useParticleSystem(
       geometry.attributes.position.needsUpdate = true;
       geometry.attributes.color.needsUpdate = true;
       geometry.attributes.size.needsUpdate = true;
+      geometry.setDrawRange(0, targetCountRef.current);
+      activeCountRef.current = targetCountRef.current;
       camera.position.set(0, 0, 55);
       points.rotation.set(0, 0, 0);
     }
@@ -474,6 +648,16 @@ export function useParticleSystem(
     }
   }, []);
 
+  const zoomCamera = useCallback((delta: number) => {
+    const three = threeRef.current;
+    if (!three) return;
+    three.camera.position.z = THREE.MathUtils.clamp(
+      three.camera.position.z + delta,
+      ZOOM_MIN,
+      ZOOM_MAX,
+    );
+  }, []);
+
   const setCamBg = useCallback((enabled: boolean) => {
     const three = threeRef.current;
     if (!three) return;
@@ -484,5 +668,14 @@ export function useParticleSystem(
     three.renderer.domElement.style.background = enabled ? 'transparent' : '';
   }, []);
 
-  return { triggerBurst, cycleColor, cycleShape, reset, scaleSize, setCamBg };
+  return {
+    triggerBurst,
+    triggerShockwave,
+    cycleColor,
+    cycleShape,
+    reset,
+    scaleSize,
+    zoomCamera,
+    setCamBg,
+  };
 }

@@ -1,6 +1,7 @@
-// ─── Particle shape generators & colour palettes (v2) ───────────────────────
-  // New shapes: heart, helix (DNA), wave, saturn
-  
+// ─── Particle shape generators & colour palettes (v3) ───────────────────────
+  // v3 additions: butterfly shape, aurora + rainbow palettes,
+  // display labels for shapes & palettes (used by the HUD).
+
   export type ShapeName =
     | 'sphere'
     | 'torus'
@@ -9,28 +10,49 @@
     | 'heart'
     | 'helix'
     | 'wave'
-    | 'saturn';
-  
+    | 'saturn'
+    | 'butterfly';
+
   export const SHAPES: ShapeName[] = [
-    'sphere', 'torus', 'cube', 'galaxy', 'heart', 'helix', 'wave', 'saturn',
+    'sphere', 'torus', 'cube', 'galaxy', 'heart', 'helix', 'wave', 'saturn', 'butterfly',
   ];
-  
+
+  /** Human-readable names, keyed by shape (for the HUD / guide). */
+  export const SHAPE_LABELS: Record<ShapeName, string> = {
+    sphere: 'Sphere',
+    torus: 'Torus',
+    cube: 'Cube',
+    galaxy: 'Galaxy',
+    heart: 'Heart',
+    helix: 'Helix',
+    wave: 'Wave',
+    saturn: 'Saturn',
+    butterfly: 'Butterfly',
+  };
+
   /** RGB triplets, each channel in [0, 1] */
   export type RGBTriplet = [number, number, number];
-  
+
   export const COLOR_PALETTES: RGBTriplet[][] = [
-    [[0.48, 0.97, 1.0], [0.2, 0.6, 1.0], [0.7, 0.3, 1.0]],  // cyan / blue / purple
+    [[0.48, 0.97, 1.0], [0.2, 0.6, 1.0], [0.7, 0.3, 1.0]],  // nebula
     [[1.0, 0.35, 0.5], [1.0, 0.6, 0.2], [1.0, 0.85, 0.3]],  // fire
-    [[0.3, 1.0, 0.5], [0.1, 0.8, 0.6], [0.6, 1.0, 0.3]],    // matrix green
-    [[1.0, 0.4, 0.9], [0.6, 0.3, 1.0], [0.3, 0.7, 1.0]],    // magenta / violet
+    [[0.3, 1.0, 0.5], [0.1, 0.8, 0.6], [0.6, 1.0, 0.3]],    // matrix
+    [[1.0, 0.4, 0.9], [0.6, 0.3, 1.0], [0.3, 0.7, 1.0]],    // magenta
     [[1.0, 0.85, 0.6], [1.0, 0.65, 0.3], [0.9, 0.4, 0.7]],  // sunset
-    [[0.8, 0.9, 1.0], [0.55, 0.7, 1.0], [1.0, 1.0, 1.0]],   // ice / starlight
+    [[0.8, 0.9, 1.0], [0.55, 0.7, 1.0], [1.0, 1.0, 1.0]],   // ice
+    [[0.25, 1.0, 0.75], [0.35, 0.55, 1.0], [0.75, 0.4, 1.0]], // aurora
+    [[1.0, 0.35, 0.35], [1.0, 0.8, 0.25], [0.35, 1.0, 0.45], [0.35, 0.75, 1.0], [0.85, 0.45, 1.0]], // rainbow
   ];
-  
+
+  /** Human-readable palette names, parallel to COLOR_PALETTES. */
+  export const PALETTE_NAMES: string[] = [
+    'Nebula', 'Fire', 'Matrix', 'Magenta', 'Sunset', 'Ice', 'Aurora', 'Rainbow',
+  ];
+
   export function randRange(a: number, b: number): number {
     return a + Math.random() * (b - a);
   }
-  
+
   export function shapePosition(shape: ShapeName): [number, number, number] {
     switch (shape) {
       case 'sphere': {
@@ -123,6 +145,19 @@
         const theta = Math.random() * Math.PI * 2;
         const r = randRange(14, 22);
         return [Math.cos(theta) * r, randRange(-0.6, 0.6), Math.sin(theta) * r];
+      }
+      case 'butterfly': {
+        // TEM Fay's butterfly curve, looped many times for density
+        const t = Math.random() * Math.PI * 24;
+        const r = Math.exp(Math.cos(t))
+          - 2 * Math.cos(4 * t)
+          - Math.pow(Math.sin(t / 12), 5);
+        const k = randRange(4.0, 4.6); // scale to ~±18 world units
+        return [
+          Math.sin(t) * r * k,
+          Math.cos(t) * r * k + 1,
+          randRange(-1.2, 1.2),
+        ];
       }
     }
   }

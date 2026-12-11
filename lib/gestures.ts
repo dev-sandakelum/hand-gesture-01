@@ -446,6 +446,8 @@
     private pinchActive = false;
     private pinchOriginX = 0;
     private pinchOriginY = 0;
+    /** True until the first update() after a reset() — used to re-anchor hold timing */
+    private fresh = true;
   
     constructor(options: EngineOptions = {}) {
       this.opts = {
@@ -527,6 +529,12 @@
       // ── Stable gesture + start/end/grab/release events ──
       const stable = this.stabilizer.push(raw.gesture);
       let justStarted = false;
+      if (this.fresh) {
+        // First frame after reset(): anchor hold timing to now instead of
+        // leaking a stale stableSinceT from a previous detection session.
+        this.stableSinceT = t;
+        this.fresh = false;
+      }
       if (stable !== this.stableGesture) {
         const prev = this.stableGesture;
         events.push({ type: 'gestureEnd', gesture: prev, x: raw.palmX, y: raw.palmY, t });
@@ -583,8 +591,11 @@
       this.posHistory = [];
       this.vX = 0;
       this.vY = 0;
+      this.smOpen = 0;
+      this.lastSwipeT = -1e9;
       if (this.pinchActive) this.pinchActive = false;
       this.stableGesture = 'neutral';
+      this.fresh = true;
     }
   }
   

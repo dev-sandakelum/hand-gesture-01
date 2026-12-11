@@ -1,22 +1,35 @@
-import type { HUDState } from '@/hooks/useMediaPipeHands';
-import { MAX_PARTICLES } from '@/hooks/useParticleSystem';
+import type { CameraStatus } from '@/hooks/useMediaPipeHands';
+import type { EngineStats } from '@/hooks/useParticleSystem';
 
 interface HUDProps {
-  cameraStatus: HUDState['cameraStatus'];
+  cameraStatus: CameraStatus;
   handCount: number;
   gestureLabel: string;
+  stats: EngineStats;
 }
 
-export default function HUD({ cameraStatus, handCount, gestureLabel }: HUDProps) {
+function fpsColor(fps: number): string {
+  if (fps >= 50) return 'text-green-400';
+  if (fps >= 30) return 'text-yellow-400';
+  return 'text-red-400';
+}
+
+export default function HUD({ cameraStatus, handCount, gestureLabel, stats }: HUDProps) {
   const statusText =
     cameraStatus === 'active'
       ? 'Active'
       : cameraStatus === 'denied'
       ? 'Camera denied / unavailable'
+      : cameraStatus === 'error'
+      ? 'Tracking failed'
       : 'Initializing…';
 
   const statusColor =
-    cameraStatus === 'active' ? 'text-green-400' : 'text-red-400';
+    cameraStatus === 'active'
+      ? 'text-green-400'
+      : cameraStatus === 'initializing'
+      ? 'text-yellow-400'
+      : 'text-red-400';
 
   return (
     <div
@@ -46,7 +59,22 @@ export default function HUD({ cameraStatus, handCount, gestureLabel }: HUDProps)
 
       <div className="flex justify-between gap-3">
         <span className="text-[#9aa]">Particles</span>
-        <span>{MAX_PARTICLES.toLocaleString()}</span>
+        <span>{stats.particles.toLocaleString()}</span>
+      </div>
+
+      <div className="flex justify-between gap-3">
+        <span className="text-[#9aa]">FPS</span>
+        <span className={fpsColor(stats.fps)}>{stats.fps}</span>
+      </div>
+
+      <div className="flex justify-between gap-3">
+        <span className="text-[#9aa]">Shape</span>
+        <span>{stats.shape}</span>
+      </div>
+
+      <div className="flex justify-between gap-3">
+        <span className="text-[#9aa]">Palette</span>
+        <span>{stats.palette}</span>
       </div>
     </div>
   );
